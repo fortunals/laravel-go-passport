@@ -1,0 +1,160 @@
+package passport
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"go.laravel.com/date"
+	"go.laravel.com/db"
+	"go.laravel.com/model"
+	"go.laravel.com/str"
+	"go.laravel.com/web"
+)
+
+// issued is the token endpoint's successful answer.
+type issued struct {
+	TokenType    string `json:"token_type"`
+	ExpiresIn    int64  `json:"expires_in"`
+	AccessToken  string `json:"access_token"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	Scope        string `json:"scope"`
+}
+
+// secret returns a random secret for a code or token: 64 letters and digits,
+// about 380 bits.
+func secret() string {
+	return str.Random(64)
+}
+
+func sha256Hex(value string) string {
+	sum := sha256.Sum256([]byte(value))
+
+	return hex.EncodeToString(sum[:])
+}
+
+// validResource returns a resource indicator (RFC 8707) a client may ask a
+// token for, without its trailing slash: an absolute URL on this application
+// without a fragment, such as an MCP server's. Tokens are never issued for
+// another site's resources, which could trust this server's keys too.
+func (s *Server) validResource(resource string) (string, bool) {
+	parsed, err := url.Parse(resource)
+	if err != nil || parsed.Fragment != "" || strings.Contains(resource, "#") || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", false
+	}
+	resource = strings.TrimRight(resource, "/")
+	if resource != s.appURL && !strings.HasPrefix(resource, s.appURL+"/") {
+		return "", false
+	}
+
+	return resource, true
+}
+
+// resourceOf returns the resource a request is for: the application's URL and
+// the request's path, the way protected resource metadata names it.
+func (s *Server) resourceOf(r *web.Request) string {
+	return s.appURL + strings.TrimRight(r.URL.Path, "/")
+}
+
+// issue makes an access token for client, acting for userID (or for itself
+// when nil), with a refresh token when refresh is set.
+func (s *Server) issue(ctx context.Context, client *Client, userID *int64, scopes []string, resource *string, refresh bool) (*issued, error) {
+	keys, err := s.Keys()
+	if err != nil {
+		return nil, err
+	}
+	now := date.Now(ctx)
+	expiresAt := now.Add(s.config.AccessTokenLifetime)
+	token := AccessToken{
+		ID:        str.Random(80),
+		UserID:    userID,
+		ClientID:  client.ID,
+		Scopes:    db.NewJSON(nonNil(scopes)),
+		Resource:  resource,
+		ExpiresAt: expiresAt,
+	}
+	if err := model.Create(ctx, &token); err != nil {
+		return nil, err
+	}
+
+	audience := client.ID.String()
+	if resource != nil {
+		audience = *resource
+	}
+	claims := map[string]any{
+		"iss":       s.issuer,
+		"aud":       audience,
+		"client_id": client.ID.String(),
+		"jti":       token.ID,
+		"iat":       now.Unix(),
+		"nbf":       now.Unix(),
+		"exp":       expiresAt.Unix(),
+		"scopes":    token.Scopes.V,
+	}
+	if userID != nil {
+		claims["sub"] = strconv.FormatInt(*userID, 10)
+	}
+	signed, err := keys.Sign(claims)
+	if err != nil {
+		return nil, err
+	}
+
+	answer := &issued{
+		TokenType:   "Bearer",
+		ExpiresIn:   expiresAt.Unix() - now.Unix(),
+		AccessToken: signed,
+		Scope:       strings.Join(scopes, " "),
+	}
+	if refresh {
+		answer.RefreshToken = secret()
+		record := RefreshToken{
+			ID:            sha256Hex(answer.RefreshToken),
+			AccessTokenID: token.ID,
+			ExpiresAt:     now.Add(s.config.RefreshTokenLifetime),
+		}
+		if err := model.Create(ctx, &record); err != nil {
+			return nil, err
+		}
+	}
+
+	return answer, nil
+}
+
+// revokeAccessToken revokes an access token and the refresh tokens that could
+// replace it.
+func revokeAccessToken(ctx context.Context, id string) error {
+	if _, err := model.Query[AccessToken]().WhereEq("id", id).Update(ctx, db.Values{"revoked": true}); err != nil {
+		return err
+	}
+	_, err := model.Query[RefreshToken]().WhereEq("access_token_id", id).Update(ctx, db.Values{"revoked": true})
+
+	return err
+}
+
+// revokeGrant revokes every token userID granted client, so the client loses
+// access at once.
+func revokeGrant(ctx context.Context, userID int64, clientID any) error {
+	tokens := model.Query[AccessToken]().WhereEq("user_id", userID).WhereEq("client_id", clientID)
+	if _, err := model.Query[RefreshToken]().WhereIn("access_token_id", tokens.Select("id")).Update(ctx, db.Values{"revoked": true}); err != nil {
+		return err
+	}
+	_, err := tokens.WhereEq("revoked", false).Update(ctx, db.Values{"revoked": true})
+
+	return err
+}
+
+func nonNil(scopes []string) []string {
+	if scopes == nil {
+		return []string{}
+	}
+
+	return scopes
+}
+
+func daysAgo(ctx context.Context, days int) time.Time {
+	return date.Now(ctx).Add(-time.Duration(max(days, 0)) * 24 * time.Hour)
+}

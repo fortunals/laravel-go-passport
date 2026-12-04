@@ -1,0 +1,132 @@
+# Passport for Laravel for Go
+
+An OAuth 2 authorization server for [Laravel for Go](https://go.laravel.com), after [Laravel Passport](https://github.com/laravel/passport): authorization codes with PKCE, rotating refresh tokens with reuse detection, client credentials, dynamic client registration (RFC 7591) for MCP clients such as Claude, a consent screen, revocation (RFC 7009), discovery (RFC 8414), and resource-bound tokens (RFC 8707). There are no personal access tokens.
+
+The signing keys use Laravel Passport's file names, `storage/oauth-private.key` and `storage/oauth-public.key`, so an application moving from PHP can keep its keys.
+
+## Install
+
+```shell
+go get github.com/reusserdesign/laravel-go-passport
+```
+
+In `bootstrap/app.go`, install the package for your user type:
+
+```go
+import passport "github.com/reusserdesign/laravel-go-passport"
+
+Packages: []laravel.Package{
+	passport.New[models.User](),
+},
+```
+
+Passport needs what a new application already has:
+
+- `auth.Session[models.User]{}` and `inertia.Middleware{...}` in the web group.
+- A route named `login`, where guests sign in before the consent screen.
+- A user type with an integer `ID` (the OAuth tables keep `user_id` as a big integer).
+
+To limit who may connect, implement `passport.Connector` on the user. Passport asks when the consent screen opens, when the user approves, and on every request with a token:
+
+```go
+func (u User) MayConnect(ctx context.Context, client *passport.Client) bool {
+	return u.IsAdmin()
+}
+```
+
+Tokens find their user with `auth.ModelUsers`. If the application registers its own `auth.Users` (for example to leave out suspended accounts), hand it to Passport too: `passport.New[models.User]().WithUsers(models.Users{})`.
+
+Then create the signing keys and run the migrations:
+
+```shell
+laravel passport:keys
+laravel migrate
+```
+
+## Configuration
+
+| Variable | Default | |
+| --- | --- | --- |
+| `PASSPORT_PRIVATE_KEY`, `PASSPORT_PUBLIC_KEY` | `storage/oauth-private.key`, `storage/oauth-public.key` | PEM keys. `\n` may be written out. The public key is derived when only the private one is set. |
+| `PASSPORT_ISSUER` | `APP_URL` | The `iss` of tokens and metadata |
+| `PASSPORT_ACCESS_TOKEN_DAYS` | `30` | |
+| `PASSPORT_REFRESH_TOKEN_DAYS` | `60` | |
+| `PASSPORT_REGISTRATION` | `true` | Opens `POST /oauth/register` |
+| `PASSPORT_REDIRECT_DOMAINS` | `https://claude.ai,https://claude.com,http://localhost,http://127.0.0.1` | Origins registered redirect URIs must be on. `*` allows any. |
+| `PASSPORT_CUSTOM_SCHEMES` | none | Schemes native clients may redirect to, such as `cursor,vscode` |
+
+In the `testing` environment without keys, a key is made once per process, so tests and CI need no key files.
+
+Change anything else in code, such as the scopes (the MCP scopes `mcp:use`, `mcp:read` and `mcp:write` unless changed):
+
+```go
+passport.New[models.User](func(cfg *passport.Config) {
+	cfg.Scopes = append(cfg.Scopes, passport.Scope{ID: "orders", Description: "Read your orders"})
+	cfg.PurgeAfterDays = 30
+})
+```
+
+## Routes
+
+| Route | Group | |
+| --- | --- | --- |
+| `GET /oauth/authorize` | web | The consent screen, Inertia page `oauth/authorize` |
+| `POST /oauth/authorize` | web, signed in | Approve |
+| `POST /oauth/authorize/deny`, `DELETE /oauth/authorize` | web, signed in | Deny |
+| `GET /oauth/connections`, `DELETE /oauth/connections/{client}` | web, signed in | The user's connected apps |
+| `POST /oauth/token`, `POST /oauth/revoke` | bare | Tokens |
+| `POST /oauth/register` | bare, 10 a minute | Dynamic client registration |
+| `GET /.well-known/oauth-authorization-server[/{path...}]`, `GET /.well-known/jwks.json` | bare | Discovery |
+
+Browser clients, such as the MCP Inspector, call the bare endpoints from another origin. Allow `oauth/*`, `.well-known/*` and the MCP routes in the application's CORS settings, with the headers `authorization`, `content-type` and `mcp-*`, and expose `www-authenticate`.
+
+### The consent screen
+
+The application renders two Inertia pages:
+
+- `oauth/authorize` gets `client` (`id`, `name`, `logoUri`, `clientUri`, `registered`, `redirectHost`), `scopes` and `includedScopes` (each `{id, description}`), `authToken`, `csrfToken`, `approveUrl` and `denyUrl`.
+- `oauth/authorize-expired`, with a `409`, for a consent screen that went stale.
+
+Approve and deny with native form posts of `_token` and `auth_token`, not Inertia visits, since the answer redirects to the client's site. To approve fewer scopes than the client asked for, such as read-only access, also post them as `scope`.
+
+## Guarding API routes
+
+`passport.Authenticate[U]()` lets through requests whose bearer token acts for a user, who `r.User` then returns. A client credentials token acts for no user, so check those with `passport.RequireAny` or `passport.RequireAll`, which answer `401` without a live token and `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`:
+
+```go
+func API(route *routing.Router, cfg *config.Config) {
+	route.Middleware(passport.Authenticate[models.User]()).Get("/me", users.Me)
+	route.Middleware(passport.RequireAll("orders")).Get("/orders", orders.Index)
+}
+```
+
+`passport.TokenOf(r)` returns the request's token, and `token.Can(scope)` checks a scope, including those a granted scope implies.
+
+## Guarding MCP servers
+
+Guard the MCP route with `passport.Authenticate[models.User]()`, and check each tool's scope from the MCP server's per-tool authorization hook. Read-only tools need `mcp:read`, others `mcp:write`, and `mcp:use` grants both:
+
+```go
+err := passport.AuthorizeTool(r, tool.Name, tool.ReadOnly)
+```
+
+It returns a `403` error naming the missing scope, which the model sees. With a nil request, such as over stdio, the call is allowed.
+
+MCP clients name the server they want a token for in the `resource` parameter (RFC 8707). The token's audience is then that URL, and it works only on requests to it, so a token for one MCP server can't reach another. A resource must be a URL on this application.
+
+Passport doesn't serve protected resource metadata (RFC 9728): the MCP package does, at `/.well-known/oauth-protected-resource/...`. `passport.From(ctx).ProtectedResourceMetadata(resource)` builds it, naming this server.
+
+## Commands
+
+| Command | |
+| --- | --- |
+| `passport:keys [--force]` | Create the signing keys. `--force` replaces them and ends every grant. |
+| `passport:client --name=... [--redirect-uri=...]... [--public] [--client-credentials] [--skip-consent] [--user=ID]` | Create a client. The secret is shown once. |
+| `passport:purge [--days=7]` | Delete expired and revoked codes and tokens. Scheduled daily. |
+| `passport:prune-clients [--days=7] [--force]` | Delete registered clients without a live token. Scheduled weekly. |
+
+## Testing
+
+```shell
+go test ./...
+```
