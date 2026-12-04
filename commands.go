@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"go.laravel.com/config"
 	"go.laravel.com/console"
@@ -37,7 +38,18 @@ func (c *MakeKeys) Run(ctx context.Context, out *console.Console) error {
 	if !c.force && (exists(private) || exists(public)) {
 		return errors.New("passport's keys already exist: use --force to replace them, which ends every grant")
 	}
+	if err := writeKeys(out, storage); err != nil {
+		return err
+	}
 
+	out.Success("Passport's keys are ready. Keep them out of git, and the same on every server.")
+
+	return nil
+}
+
+// writeKeys makes a key pair and writes it to the key files under storage.
+func writeKeys(out *console.Console, storage string) error {
+	private, public := filepath.Join(storage, privateKeyFile), filepath.Join(storage, publicKeyFile)
 	keys, err := out.Spin("Generating keys", GenerateKeys)
 	if err != nil {
 		return err
@@ -56,11 +68,52 @@ func (c *MakeKeys) Run(ctx context.Context, out *console.Console) error {
 	if err := os.Chmod(private, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(public, []byte(publicPEM), 0o644); err != nil {
-		return err
+
+	return os.WriteFile(public, []byte(publicPEM), 0o644)
+}
+
+// Install is passport:install, which readies Passport in one step: it creates
+// the signing keys, unless they exist or come from the environment, and the
+// personal access client, unless there is one. Run the migrations first.
+type Install struct{}
+
+func (*Install) Name() string { return "passport:install" }
+func (*Install) Description() string {
+	return "Create Passport's signing keys and personal access client"
+}
+
+func (*Install) Run(ctx context.Context, out *console.Console) error {
+	storage := config.From(ctx).App.StoragePath()
+	private, public := filepath.Join(storage, privateKeyFile), filepath.Join(storage, publicKeyFile)
+	switch {
+	case From(ctx).config.PrivateKey != "":
+		out.Info("The signing key comes from PASSPORT_PRIVATE_KEY.")
+	case exists(private) || exists(public):
+		out.Info("The signing keys already exist.")
+	default:
+		if err := writeKeys(out, storage); err != nil {
+			return err
+		}
+		out.Success("Created the signing keys. Keep them out of git, and the same on every server.")
 	}
 
-	out.Success("Passport's keys are ready. Keep them out of git, and the same on every server.")
+	_, err := PersonalAccessClient(ctx)
+	switch {
+	case err == nil:
+		out.Info("The personal access client already exists.")
+	case errors.Is(err, ErrNoPersonalAccessClient):
+		client := Client{
+			Name:         "Personal Access Client",
+			RedirectURIs: db.NewJSON([]string{}),
+			GrantTypes:   db.NewJSON([]string{GrantPersonalAccess}),
+		}
+		if err := model.Create(ctx, &client); err != nil {
+			return err
+		}
+		out.Success("Created the personal access client.")
+	default:
+		return err
+	}
 
 	return nil
 }
@@ -171,7 +224,10 @@ func (l *stringList) Set(value string) error {
 
 // Purge is passport:purge, which deletes expired and revoked authorization
 // codes and tokens.
-type Purge struct{ days int }
+type Purge struct {
+	days, hours      int
+	revoked, expired bool
+}
 
 func (*Purge) Name() string { return "passport:purge" }
 func (*Purge) Description() string {
@@ -180,25 +236,43 @@ func (*Purge) Description() string {
 
 func (c *Purge) Flags(f *flag.FlagSet) {
 	f.IntVar(&c.days, "days", 7, "Keep records that expired or were revoked within this many days")
+	f.IntVar(&c.hours, "hours", 0, "Keep records that expired or were revoked within this many hours, in place of --days")
+	f.BoolVar(&c.revoked, "revoked", false, "Only delete revoked tokens")
+	f.BoolVar(&c.expired, "expired", false, "Only delete expired codes and tokens")
 }
 
 func (c *Purge) Run(ctx context.Context, out *console.Console) error {
 	cutoff, now := daysAgo(ctx, c.days), date.Now(ctx)
+	if c.hours > 0 {
+		cutoff = now.Add(-time.Duration(c.hours) * time.Hour)
+	}
+	// Without either flag, both kinds go.
+	purgeRevoked, purgeExpired := c.revoked || !c.expired, c.expired || !c.revoked
 
-	codes, err := model.Query[AuthCode]().WhereLt("expires_at", cutoff).Delete(ctx)
-	if err != nil {
-		return err
+	var codes, expired int64
+	if purgeExpired {
+		authCodes, err := model.Query[AuthCode]().WhereLt("expires_at", cutoff).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		deviceCodes, err := model.Query[DeviceCode]().WhereLt("expires_at", cutoff).Delete(ctx)
+		if err != nil {
+			return err
+		}
+		codes = authCodes + deviceCodes
 	}
-	deviceCodes, err := model.Query[DeviceCode]().WhereLt("expires_at", cutoff).Delete(ctx)
-	if err != nil {
-		return err
-	}
-	codes += deviceCodes
 
 	// An access token stays while a refresh token can still replace it.
 	tokens, err := model.Query[AccessToken]().
 		WhereNotIn("id", refreshable(now)).
 		WhereGroup(func(q *model.Builder[AccessToken]) *model.Builder[AccessToken] {
+			if !purgeExpired {
+				return q.WhereEq("revoked", true).WhereLt("updated_at", cutoff)
+			}
+			if !purgeRevoked {
+				return q.WhereLt("expires_at", cutoff)
+			}
+
 			return q.WhereLt("expires_at", cutoff).OrWhereGroup(func(q *model.Builder[AccessToken]) *model.Builder[AccessToken] {
 				return q.WhereEq("revoked", true).WhereLt("updated_at", cutoff)
 			})
@@ -208,9 +282,10 @@ func (c *Purge) Run(ctx context.Context, out *console.Console) error {
 		return err
 	}
 
-	expired, err := model.Query[RefreshToken]().WhereLt("expires_at", cutoff).Delete(ctx)
-	if err != nil {
-		return err
+	if purgeExpired {
+		if expired, err = model.Query[RefreshToken]().WhereLt("expires_at", cutoff).Delete(ctx); err != nil {
+			return err
+		}
 	}
 	orphaned, err := model.Query[RefreshToken]().WhereNotIn("access_token_id", model.Query[AccessToken]().Select("id")).Delete(ctx)
 	if err != nil {

@@ -122,7 +122,7 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 	app.Services(p)
 	app.Services(server)
 	app.Migrations(migrations.All...)
-	app.Commands(&MakeKeys{}, &MakeClient{}, &Purge{}, &PruneClients{})
+	app.Commands(&Install{}, &MakeKeys{}, &MakeClient{}, &Purge{}, &PruneClients{})
 	app.Schedule(func(_ context.Context, s *schedule.Schedule) {
 		if days := cfg.PurgeAfterDays; days > 0 {
 			s.Command("passport:purge", "--days="+strconv.Itoa(days)).Daily()

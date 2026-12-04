@@ -36,11 +36,11 @@ func (u User) MayConnect(ctx context.Context, client *passport.Client) bool {
 
 Tokens find their user with `auth.ModelUsers`. If the application registers its own `auth.Users` (for example to leave out suspended accounts), hand it to Passport too: `passport.New[models.User]().WithUsers(models.Users{})`.
 
-Then create the signing keys and run the migrations:
+Then run the migrations, and create the signing keys and the personal access client:
 
 ```shell
-laravel passport:keys
 laravel migrate
+laravel passport:install
 ```
 
 ## Configuration
@@ -167,11 +167,12 @@ event.Listen(func(ctx context.Context, e passport.AccessTokenCreated) error {
 
 | Command | |
 | --- | --- |
+| `passport:install` | Create the signing keys, unless they exist or come from the environment, and the personal access client, unless there is one. |
 | `passport:keys [--force]` | Create the signing keys. `--force` replaces them and ends every grant. |
 | `passport:client --name=... [--redirect-uri=...]... [--public] [--client-credentials] [--skip-consent] [--user=ID]` | Create a client. The secret is shown once. |
 | `passport:client --personal [--name=...]` | Create the personal access client. |
 | `passport:client --device --name=... [--public]` | Create a client for devices. |
-| `passport:purge [--days=7]` | Delete expired and revoked codes and tokens. Scheduled daily. |
+| `passport:purge [--days=7] [--hours=N] [--revoked] [--expired]` | Delete expired and revoked codes and tokens. `--hours` replaces `--days`, and `--revoked` or `--expired` deletes only that kind. Scheduled daily. |
 | `passport:prune-clients [--days=7] [--force]` | Delete registered clients without a live token. Scheduled weekly. |
 
 ## Testing an application

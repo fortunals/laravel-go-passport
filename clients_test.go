@@ -253,3 +253,45 @@ func TestKeysAreWrittenOnceUnlessForced(t *testing.T) {
 	client.Command("passport:keys").AssertFailed()
 	client.Command("passport:keys --force").AssertSuccessful()
 }
+
+func TestInstallCreatesTheKeysAndThePersonalAccessClientOnce(t *testing.T) {
+	base := t.TempDir()
+	client := newApp(t, laraveltest.Env(map[string]string{"APP_BASE_PATH": base}))
+
+	client.Command("passport:install").AssertSuccessful()
+	if _, err := os.Stat(filepath.Join(base, "storage", "oauth-private.key")); err != nil {
+		t.Fatalf("install wrote no private key: %v", err)
+	}
+	if _, err := passport.PersonalAccessClient(client.Context()); err != nil {
+		t.Fatalf("install made no personal access client: %v", err)
+	}
+
+	client.Command("passport:install").AssertSuccessful().
+		AssertErrorOutputContains("already exist")
+	client.AssertDatabaseCount("oauth_clients", 1)
+}
+
+func TestPurgingCanTargetRevokedOrExpiredTokens(t *testing.T) {
+	client := newAppWith(t, func(cfg *passport.Config) { cfg.PersonalAccessTokenLifetime = time.Hour })
+	user := taylor(t, client)
+	client.Command("passport:client --personal").AssertSuccessful()
+	ctx := client.Context()
+	if _, err := passport.CreateToken(ctx, user.ID, "Expires"); err != nil {
+		t.Fatal(err)
+	}
+	revoked, err := passport.CreateToken(ctx, user.ID, "Revoked")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := passport.RevokeToken(ctx, user.ID, revoked.Token.ID); err != nil {
+		t.Fatal(err)
+	}
+	client.Travel(3 * time.Hour)
+
+	client.Command("passport:purge --revoked --hours=1").AssertSuccessful()
+	client.AssertDatabaseCount("oauth_access_tokens", 1)
+	client.AssertDatabaseMissing("oauth_access_tokens", db.Values{"id": revoked.Token.ID})
+
+	client.Command("passport:purge --expired --hours=1").AssertSuccessful()
+	client.AssertDatabaseEmpty("oauth_access_tokens")
+}
