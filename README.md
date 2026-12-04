@@ -129,7 +129,7 @@ token, err := passport.CreateToken(r, user.ID, "Deploy script", "orders")
 
 A token takes registered scopes, or `passport.AllScopes` (`*`), which grants every scope and which only personal access tokens may hold. It lasts `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` and has no refresh token. `passport.Tokens(ctx, userID)` lists a user's live tokens for a settings page, and `passport.RevokeToken(ctx, userID, id)` revokes one. They aren't among the user's `passport.Connections`.
 
-### The application's own JavaScript
+## The application's own JavaScript
 
 An application's front end can call its own API without handling tokens. Add `passport.CreateFreshAPIToken{}` to the web group, after `auth.Session`:
 
@@ -187,6 +187,13 @@ passporttest.ActingAsClient(t, client, nil, "orders").Post("/webhooks/orders", b
 ```
 
 Each sends a real access token, so scopes, `passport.RequireClient` and `passport.TokenOf` behave as in production. `passport.IssueToken` issues such a token directly, skipping the grants' checks, for tests and other trusted code.
+
+## Differences from Laravel Passport
+
+- No password or implicit grants. OAuth 2.1 drops both, and Laravel Passport turns them off by default. Use the authorization code grant with PKCE, or the device grant for devices without a browser.
+- One user type for each install, rather than a provider for each client.
+- Client secrets are always hashed, and codes and refresh tokens are kept only as hashes.
+- Beyond Passport: dynamic client registration, discovery and JWKS, revocation (RFC 7009), resource-bound tokens (RFC 8707), refresh token reuse detection, and MCP scopes.
 
 ## Testing this package
 
