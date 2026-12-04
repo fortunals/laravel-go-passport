@@ -149,6 +149,29 @@ func TestConfidentialClientsGetTokensForThemselves(t *testing.T) {
 
 	api(client, "/api/token", accessToken).AssertOK().AssertJSONPath("user_id", nil)
 	api(client, "/api/me", accessToken).AssertUnauthorized()
+	api(client, "/api/service", accessToken).AssertOK()
+}
+
+func TestClientOnlyRoutesRefuseUserTokensAndMissingScopes(t *testing.T) {
+	client := newApp(t)
+	user := taylor(t, client)
+	_, tokens := connect(t, client, user, "mcp:use")
+
+	api(client, "/api/service", tokens["access_token"]).AssertUnauthorized()
+
+	output := client.CommandArgs([]string{"passport:client", "--name", "Reports", "--client-credentials"}).AssertSuccessful()
+	reports, err := model.Query[passport.Client]().WhereEq("name", "Reports").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeOnly := client.Post("/oauth/token", url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {reports.ID.String()},
+		"client_secret": {secretIn(t, output.Stderr)},
+		"scope":         {"mcp:write"},
+	}).AssertOK().JSON[map[string]any]()["access_token"]
+
+	api(client, "/api/service", writeOnly).AssertForbidden()
 }
 
 // secretIn returns the client secret passport:client printed.

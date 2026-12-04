@@ -94,6 +94,7 @@ func newAppWith(t testing.TB, configure func(cfg *passport.Config), with ...lara
 				route.Middleware(guarded).Get("/api/me", me)
 				route.Middleware(passport.RequireAny()).Get("/api/token", showToken)
 				route.Middleware(passport.RequireAll("mcp:write")).Get("/api/write", showToken)
+				route.Middleware(passport.RequireClient("mcp:read")).Get("/api/service", showToken)
 				route.Middleware(guarded).Get("/mcp/app", me)
 				route.Middleware(guarded).Get("/mcp/other", me)
 				route.Middleware(guarded).Get("/mcp/tools/{name}", callTool)

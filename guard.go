@@ -144,11 +144,24 @@ type Scopes struct {
 	Scopes []string
 	// All requires every scope, rather than at least one.
 	All bool
+	// ClientOnly requires a token a client holds for itself, from the client
+	// credentials grant, rather than one acting for a user.
+	ClientOnly bool
 }
 
 // RequireAll requires a token with every one of scopes.
 func RequireAll(scopes ...string) Scopes {
 	return Scopes{Scopes: scopes, All: true}
+}
+
+// RequireClient requires a client credentials token, one a client holds for
+// itself rather than for a user, with every one of scopes. It's for routes
+// that only other services call, as Laravel Passport's
+// EnsureClientIsResourceOwner middleware is:
+//
+//	route.Middleware(passport.RequireClient("orders")).Post("/webhooks/orders", orders.Sync)
+func RequireClient(scopes ...string) Scopes {
+	return Scopes{Scopes: scopes, All: true, ClientOnly: true}
 }
 
 // RequireAny requires a token with at least one of scopes, or any live token
@@ -162,7 +175,7 @@ func (m Scopes) Handle(r *web.Request, next web.Next) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	if token == nil {
+	if token == nil || (m.ClientOnly && token.UserID != nil) {
 		return bearerError(http.StatusUnauthorized, "invalid_token", "")
 	}
 	allowed := len(m.Scopes) == 0 || slices.ContainsFunc(m.Scopes, token.Can)

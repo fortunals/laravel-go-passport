@@ -110,6 +110,12 @@ func API(route *routing.Router, cfg *config.Config) {
 }
 ```
 
+`passport.RequireClient` is for routes that only other services call: it takes only a client credentials token, which acts for no user, with every scope it names, and answers `401` to a token that acts for a user:
+
+```go
+route.Middleware(passport.RequireClient("orders")).Post("/webhooks/orders", orders.Sync)
+```
+
 `passport.TokenOf(r)` returns the request's token, and `token.Can(scope)` checks a scope, including those a granted scope implies.
 
 ## Personal access tokens
