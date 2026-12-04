@@ -1,6 +1,7 @@
 package passport_test
 
 import (
+	"net/url"
 	"testing"
 
 	"go.laravel.com/db"
@@ -39,4 +40,31 @@ func TestScopeChecksDropTokensOfDeletedUsers(t *testing.T) {
 	}
 
 	api(client, "/api/write", token.PlainText).AssertUnauthorized()
+}
+
+func TestAVerifierForACodeWithoutAChallengeIsRefused(t *testing.T) {
+	client := newApp(t)
+	user := taylor(t, client)
+	output := client.CommandArgs([]string{"passport:client", "--name", "Web", "--redirect-uri", redirectURI}).AssertSuccessful()
+	web, err := model.Query[passport.Client]().WhereEq("name", "Web").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri := "/oauth/authorize?" + url.Values{
+		"response_type": {"code"},
+		"client_id":     {web.ID.String()},
+		"redirect_uri":  {redirectURI},
+		"scope":         {"mcp:read"},
+	}.Encode()
+	_, authToken := consent(t, client, user, uri)
+	code := param(t, approve(client, user, url.Values{"auth_token": {authToken}}), "code")
+
+	client.Post("/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {web.ID.String()},
+		"client_secret": {secretIn(t, output.Stderr)},
+		"code":          {code},
+		"redirect_uri":  {redirectURI},
+		"code_verifier": {verifier},
+	}).AssertBadRequest().AssertJSONPath("error", "invalid_grant")
 }

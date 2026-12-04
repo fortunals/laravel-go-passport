@@ -125,6 +125,11 @@ func exchangeCode(ctx context.Context, client *Client, input tokenRequest) (*iss
 	if code.RedirectURI != nil && input.RedirectURI != *code.RedirectURI {
 		return nil, invalidGrant("The redirect URI doesn't match the authorization request."), nil
 	}
+	// A verifier for a code without a challenge means the code isn't the one
+	// the client asked for, as in a code injection (RFC 9700 section 2.1.1).
+	if code.CodeChallenge == nil && input.CodeVerifier != "" {
+		return nil, invalidGrant("The authorization request had no PKCE code challenge."), nil
+	}
 	if code.CodeChallenge != nil {
 		if input.CodeVerifier == "" {
 			return nil, badRequest("invalid_request", "The request has no PKCE code verifier."), nil
