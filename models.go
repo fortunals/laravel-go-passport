@@ -2,6 +2,7 @@ package passport
 
 import (
 	"context"
+	"net/url"
 	"slices"
 	"time"
 	"uuid"
@@ -67,7 +68,32 @@ func (c *Client) HasGrantType(grant string) bool {
 // SkipsAuthorization reports whether users go straight through without a
 // consent screen.
 func (c *Client) SkipsAuthorization() bool {
-	return c.SkipsConsent && !c.Registered
+	return c.SkipsConsent && !c.Registered && c.Identifiable()
+}
+
+// Identifiable reports whether only the client itself can receive its codes:
+// it keeps a secret, or each of its redirect URIs is https on a real host. A
+// public client redirecting to a loopback address or a custom scheme could be
+// any app on the user's machine, so it always shows consent (RFC 8252 section
+// 8.6).
+func (c *Client) Identifiable() bool {
+	if c.Confidential() {
+		return true
+	}
+
+	return !slices.ContainsFunc(c.RedirectURIs.V, func(uri string) bool {
+		parsed, err := url.Parse(uri)
+
+		if err != nil || parsed.Scheme != "https" {
+			return true
+		}
+		switch parsed.Hostname() {
+		case "", "localhost", "127.0.0.1", "::1":
+			return true
+		}
+
+		return false
+	})
 }
 
 // AuthCode is a single-use code a user's approval gives the client, to

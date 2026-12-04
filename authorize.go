@@ -114,7 +114,7 @@ func (p *Passport[U]) showAuthorization(r *web.Request) *web.Response {
 	prompt := strings.Fields(query.Get("prompt"))
 	if !slices.Contains(prompt, "consent") {
 		skip := client.SkipsAuthorization()
-		if !skip && !client.Registered {
+		if !skip && !client.Registered && client.Identifiable() {
 			if skip, err = grantedBefore(r, request, client); err != nil {
 				return web.Fail(err)
 			}

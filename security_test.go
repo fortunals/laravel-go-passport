@@ -68,3 +68,35 @@ func TestAVerifierForACodeWithoutAChallengeIsRefused(t *testing.T) {
 		"code_verifier": {verifier},
 	}).AssertBadRequest().AssertJSONPath("error", "invalid_grant")
 }
+
+func TestPublicClientsThatRedirectToTheMachineAlwaysShowConsent(t *testing.T) {
+	client := newApp(t)
+	user := taylor(t, client)
+	loopback := "http://127.0.0.1:8123/callback"
+	client.CommandArgs([]string{"passport:client", "--name", "CLI", "--public", "--skip-consent", "--redirect-uri", loopback}).AssertSuccessful()
+	cli, err := model.Query[passport.Client]().WhereEq("name", "CLI").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	uri := "/oauth/authorize?" + url.Values{
+		"response_type":         {"code"},
+		"client_id":             {cli.ID.String()},
+		"redirect_uri":          {loopback},
+		"scope":                 {"mcp:read"},
+		"code_challenge":        {challenge},
+		"code_challenge_method": {"S256"},
+	}.Encode()
+
+	_, authToken := consent(t, client, user, uri)
+	code := param(t, approve(client, user, url.Values{"auth_token": {authToken}}), "code")
+	client.Post("/oauth/token", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {cli.ID.String()},
+		"code":          {code},
+		"redirect_uri":  {loopback},
+		"code_verifier": {verifier},
+	}).AssertOK()
+
+	// Approved before, with a live token, but consent shows again.
+	consent(t, client, user, uri)
+}
