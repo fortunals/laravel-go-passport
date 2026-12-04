@@ -151,7 +151,7 @@ func exchangeCode(ctx context.Context, client *Client, input tokenRequest) (*iss
 	if failure != nil {
 		return nil, failure, nil
 	}
-	answer, err := From(ctx).issue(ctx, client, &code.UserID, code.Scopes.V, resource, client.HasGrantType("refresh_token"))
+	answer, err := From(ctx).issue(ctx, grant{client: client, userID: &code.UserID, scopes: code.Scopes.V, resource: resource, refresh: client.HasGrantType("refresh_token")})
 
 	return answer, nil, err
 }
@@ -210,7 +210,7 @@ func refresh(ctx context.Context, client *Client, input tokenRequest) (*issued, 
 	if err := revokeAccessToken(ctx, access.ID); err != nil {
 		return nil, nil, err
 	}
-	answer, err := server.issue(ctx, client, access.UserID, scopes, resource, true)
+	answer, err := server.issue(ctx, grant{client: client, userID: access.UserID, scopes: scopes, resource: resource, refresh: true})
 
 	return answer, nil, err
 }
@@ -236,7 +236,7 @@ func clientCredentials(ctx context.Context, client *Client, input tokenRequest) 
 	if failure != nil {
 		return nil, failure, nil
 	}
-	answer, err := server.issue(ctx, client, nil, scopes, resource, false)
+	answer, err := server.issue(ctx, grant{client: client, scopes: scopes, resource: resource})
 
 	return answer, nil, err
 }

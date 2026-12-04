@@ -1,6 +1,7 @@
 package passport
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -23,6 +24,8 @@ type issued struct {
 	AccessToken  string `json:"access_token"`
 	RefreshToken string `json:"refresh_token,omitempty"`
 	Scope        string `json:"scope"`
+
+	token *AccessToken
 }
 
 // secret returns a random secret for a code or token: 64 letters and digits,
@@ -60,43 +63,58 @@ func (s *Server) resourceOf(r *web.Request) string {
 	return s.appURL + strings.TrimRight(r.URL.Path, "/")
 }
 
-// issue makes an access token for client, acting for userID (or for itself
-// when nil), with a refresh token when refresh is set.
-func (s *Server) issue(ctx context.Context, client *Client, userID *int64, scopes []string, resource *string, refresh bool) (*issued, error) {
+// grant is what a new access token is for.
+type grant struct {
+	client *Client
+	// userID is the user the token acts for, or nil for the client itself.
+	userID   *int64
+	scopes   []string
+	resource *string
+	// refresh adds a refresh token.
+	refresh bool
+	// name names a personal access token.
+	name *string
+	// lifetime is how long the token lasts: AccessTokenLifetime when zero.
+	lifetime time.Duration
+}
+
+// issue makes an access token for g, with a refresh token when g asks.
+func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 	keys, err := s.Keys()
 	if err != nil {
 		return nil, err
 	}
 	now := date.Now(ctx)
-	expiresAt := now.Add(s.config.AccessTokenLifetime)
+	expiresAt := now.Add(cmp.Or(g.lifetime, s.config.AccessTokenLifetime))
 	token := AccessToken{
 		ID:        str.Random(80),
-		UserID:    userID,
-		ClientID:  client.ID,
-		Scopes:    db.NewJSON(nonNil(scopes)),
-		Resource:  resource,
+		UserID:    g.userID,
+		ClientID:  g.client.ID,
+		Name:      g.name,
+		Scopes:    db.NewJSON(nonNil(g.scopes)),
+		Resource:  g.resource,
 		ExpiresAt: expiresAt,
 	}
 	if err := model.Create(ctx, &token); err != nil {
 		return nil, err
 	}
 
-	audience := client.ID.String()
-	if resource != nil {
-		audience = *resource
+	audience := g.client.ID.String()
+	if g.resource != nil {
+		audience = *g.resource
 	}
 	claims := map[string]any{
 		"iss":       s.issuer,
 		"aud":       audience,
-		"client_id": client.ID.String(),
+		"client_id": g.client.ID.String(),
 		"jti":       token.ID,
 		"iat":       now.Unix(),
 		"nbf":       now.Unix(),
 		"exp":       expiresAt.Unix(),
 		"scopes":    token.Scopes.V,
 	}
-	if userID != nil {
-		claims["sub"] = strconv.FormatInt(*userID, 10)
+	if g.userID != nil {
+		claims["sub"] = strconv.FormatInt(*g.userID, 10)
 	}
 	signed, err := keys.Sign(claims)
 	if err != nil {
@@ -107,9 +125,10 @@ func (s *Server) issue(ctx context.Context, client *Client, userID *int64, scope
 		TokenType:   "Bearer",
 		ExpiresIn:   expiresAt.Unix() - now.Unix(),
 		AccessToken: signed,
-		Scope:       strings.Join(scopes, " "),
+		Scope:       strings.Join(g.scopes, " "),
+		token:       &token,
 	}
-	if refresh {
+	if g.refresh {
 		answer.RefreshToken = secret()
 		record := RefreshToken{
 			ID:            sha256Hex(answer.RefreshToken),

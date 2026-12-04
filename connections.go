@@ -66,7 +66,8 @@ func Connections(ctx context.Context, userID int64) ([]Connection, error) {
 		if err != nil {
 			return nil, err
 		}
-		if client == nil {
+		// Personal access tokens are the user's own, listed by Tokens.
+		if client == nil || client.HasGrantType(GrantPersonalAccess) {
 			continue
 		}
 		connection.Name, connection.LogoURI, connection.ClientURI = client.Name, client.LogoURI, client.ClientURI

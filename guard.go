@@ -32,10 +32,10 @@ type Token struct {
 	config *Config
 }
 
-// Can reports whether the token grants scope, directly or through a scope that
-// includes it.
+// Can reports whether the token grants scope, directly, through a scope that
+// includes it, or through [AllScopes].
 func (t *Token) Can(scope string) bool {
-	return slices.Contains(t.config.Expand(t.Scopes), scope)
+	return slices.Contains(t.Scopes, AllScopes) || slices.Contains(t.config.Expand(t.Scopes), scope)
 }
 
 // TokenOf returns the access token in r's Authorization: Bearer header, if

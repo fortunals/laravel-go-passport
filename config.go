@@ -29,7 +29,10 @@ type Config struct {
 	AccessTokenLifetime time.Duration
 	// RefreshTokenLifetime is PASSPORT_REFRESH_TOKEN_DAYS, 60 days unless set.
 	RefreshTokenLifetime time.Duration
-	AuthCodeLifetime     time.Duration
+	// PersonalAccessTokenLifetime is PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS, a
+	// year unless set.
+	PersonalAccessTokenLifetime time.Duration
+	AuthCodeLifetime            time.Duration
 
 	// Scopes are those clients may ask for: the MCP scopes unless changed.
 	Scopes []Scope
@@ -88,6 +91,7 @@ func configFromEnv(env *config.Env) Config {
 		PublicKey:                       keyFromEnv(env.String("PASSPORT_PUBLIC_KEY", "")),
 		AccessTokenLifetime:             days(env.Int("PASSPORT_ACCESS_TOKEN_DAYS", 30)),
 		RefreshTokenLifetime:            days(env.Int("PASSPORT_REFRESH_TOKEN_DAYS", 60)),
+		PersonalAccessTokenLifetime:     days(env.Int("PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS", 365)),
 		AuthCodeLifetime:                10 * time.Minute,
 		Scopes:                          MCPScopes(),
 		PurgeAfterDays:                  7,

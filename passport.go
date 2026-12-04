@@ -1,8 +1,8 @@
 // Package passport is an OAuth 2 authorization server for Laravel for Go,
 // after Laravel Passport: authorization codes with PKCE, rotating refresh
-// tokens, client credentials, dynamic client registration for MCP clients
-// such as Claude, a consent screen, revocation, and discovery. There are no
-// personal access tokens: every client gets its tokens through OAuth.
+// tokens, client credentials, personal access tokens, dynamic client
+// registration for MCP clients such as Claude, a consent screen, revocation,
+// and discovery.
 //
 // Install it in bootstrap/app.go for the application's user type, and guard
 // API routes with [Authenticate]:

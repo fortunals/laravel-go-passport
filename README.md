@@ -1,6 +1,6 @@
 # Passport for Laravel for Go
 
-An OAuth 2 authorization server for [Laravel for Go](https://go.laravel.com), after [Laravel Passport](https://github.com/laravel/passport): authorization codes with PKCE, rotating refresh tokens with reuse detection, client credentials, dynamic client registration (RFC 7591) for MCP clients such as Claude, a consent screen, revocation (RFC 7009), discovery (RFC 8414), and resource-bound tokens (RFC 8707). There are no personal access tokens.
+An OAuth 2 authorization server for [Laravel for Go](https://go.laravel.com), after [Laravel Passport](https://github.com/laravel/passport): authorization codes with PKCE, rotating refresh tokens with reuse detection, client credentials, personal access tokens, dynamic client registration (RFC 7591) for MCP clients such as Claude, a consent screen, revocation (RFC 7009), discovery (RFC 8414), and resource-bound tokens (RFC 8707).
 
 The signing keys use Laravel Passport's file names, `storage/oauth-private.key` and `storage/oauth-public.key`, so an application moving from PHP can keep its keys.
 
@@ -51,6 +51,7 @@ laravel migrate
 | `PASSPORT_ISSUER` | `APP_URL` | The `iss` of tokens and metadata |
 | `PASSPORT_ACCESS_TOKEN_DAYS` | `30` | |
 | `PASSPORT_REFRESH_TOKEN_DAYS` | `60` | |
+| `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` | `365` | |
 | `PASSPORT_REGISTRATION` | `true` | Opens `POST /oauth/register` |
 | `PASSPORT_REDIRECT_DOMAINS` | `https://claude.ai,https://claude.com,http://localhost,http://127.0.0.1` | Origins registered redirect URIs must be on. `*` allows any. |
 | `PASSPORT_CUSTOM_SCHEMES` | none | Schemes native clients may redirect to, such as `cursor,vscode` |
@@ -102,6 +103,17 @@ func API(route *routing.Router, cfg *config.Config) {
 
 `passport.TokenOf(r)` returns the request's token, and `token.Can(scope)` checks a scope, including those a granted scope implies.
 
+## Personal access tokens
+
+Users can make tokens for themselves, such as to call the API from a script, without an OAuth flow. They belong to the personal access client, which `passport:client --personal` creates:
+
+```go
+token, err := passport.CreateToken(r, user.ID, "Deploy script", "orders")
+// Show token.PlainText once: only its record is kept.
+```
+
+A token takes registered scopes, or `passport.AllScopes` (`*`), which grants every scope and which only personal access tokens may hold. It lasts `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` and has no refresh token. `passport.Tokens(ctx, userID)` lists a user's live tokens for a settings page, and `passport.RevokeToken(ctx, userID, id)` revokes one. They aren't among the user's `passport.Connections`.
+
 ## Guarding MCP servers
 
 Guard the MCP route with `passport.Authenticate[models.User]()`, and check each tool's scope from the MCP server's per-tool authorization hook. Read-only tools need `mcp:read`, others `mcp:write`, and `mcp:use` grants both:
@@ -122,6 +134,7 @@ Passport doesn't serve protected resource metadata (RFC 9728): the MCP package d
 | --- | --- |
 | `passport:keys [--force]` | Create the signing keys. `--force` replaces them and ends every grant. |
 | `passport:client --name=... [--redirect-uri=...]... [--public] [--client-credentials] [--skip-consent] [--user=ID]` | Create a client. The secret is shown once. |
+| `passport:client --personal [--name=...]` | Create the personal access client. |
 | `passport:purge [--days=7]` | Delete expired and revoked codes and tokens. Scheduled daily. |
 | `passport:prune-clients [--days=7] [--force]` | Delete registered clients without a live token. Scheduled weekly. |
 

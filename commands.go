@@ -78,6 +78,7 @@ type MakeClient struct {
 	redirectURIs      stringList
 	public            bool
 	clientCredentials bool
+	personal          bool
 	skipConsent       bool
 	user              int64
 }
@@ -91,14 +92,21 @@ func (c *MakeClient) Flags(f *flag.FlagSet) {
 	f.Var(&c.redirectURIs, "redirect-uri", "A URI the client may redirect users back to. Repeat it for several.")
 	f.BoolVar(&c.public, "public", false, "A public client, such as a native or single-page app, which keeps no secret and must use PKCE")
 	f.BoolVar(&c.clientCredentials, "client-credentials", false, "A client that gets tokens for itself with the client credentials grant")
+	f.BoolVar(&c.personal, "personal", false, "The client that personal access tokens belong to")
 	f.BoolVar(&c.skipConsent, "skip-consent", false, "Approve users' requests without a consent screen, for the application's own clients")
 	f.Int64Var(&c.user, "user", 0, "The ID of the user who owns the client")
 }
 
 func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
+	if c.personal && strings.TrimSpace(c.name) == "" {
+		c.name = "Personal Access Client"
+	}
 	switch {
 	case strings.TrimSpace(c.name) == "":
 		return errors.New("a client needs a --name")
+	case c.personal && c.clientCredentials:
+		return errors.New("choose one of --personal and --client-credentials")
+	case c.personal:
 	case !c.clientCredentials && len(c.redirectURIs) == 0:
 		return errors.New("a client that signs users in needs at least one --redirect-uri")
 	case c.clientCredentials && c.public:
@@ -113,6 +121,11 @@ func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
 	}
 	if c.clientCredentials {
 		client.GrantTypes = db.NewJSON([]string{"client_credentials"})
+	}
+	if c.personal {
+		// It authenticates nowhere, so it keeps no secret.
+		client.GrantTypes = db.NewJSON([]string{GrantPersonalAccess})
+		c.public = true
 	}
 	if c.user != 0 {
 		client.UserID = &c.user
