@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/url"
 	"strconv"
 	"strings"
@@ -183,10 +184,16 @@ func daysAgo(ctx context.Context, days int) time.Time {
 }
 
 // IssueToken issues an access token for client, acting for userID, or for the
-// client itself when userID is nil, with scopes. It skips every grant's
-// checks: it's for tests, such as package passporttest's, and for trusted
-// code that has already decided the token is due.
+// client itself when userID is nil, with scopes, each a registered one. It
+// skips every grant's checks: it's for tests, such as package passporttest's,
+// and for trusted code that has already decided the token is due. It never
+// grants [AllScopes], which only [CreateToken] may.
 func IssueToken(ctx context.Context, client *Client, userID *int64, scopes ...string) (string, error) {
+	for _, scope := range scopes {
+		if _, ok := From(ctx).config.Scope(scope); !ok {
+			return "", fmt.Errorf("passport: the scope %q doesn't exist", scope)
+		}
+	}
 	answer, err := From(ctx).issue(ctx, grant{client: client, userID: userID, scopes: scopes})
 	if err != nil {
 		return "", err
