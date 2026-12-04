@@ -181,3 +181,16 @@ func nonNil(scopes []string) []string {
 func daysAgo(ctx context.Context, days int) time.Time {
 	return date.Now(ctx).Add(-time.Duration(max(days, 0)) * 24 * time.Hour)
 }
+
+// IssueToken issues an access token for client, acting for userID, or for the
+// client itself when userID is nil, with scopes. It skips every grant's
+// checks: it's for tests, such as package passporttest's, and for trusted
+// code that has already decided the token is due.
+func IssueToken(ctx context.Context, client *Client, userID *int64, scopes ...string) (string, error) {
+	answer, err := From(ctx).issue(ctx, grant{client: client, userID: userID, scopes: scopes})
+	if err != nil {
+		return "", err
+	}
+
+	return answer.AccessToken, nil
+}

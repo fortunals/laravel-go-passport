@@ -174,7 +174,20 @@ event.Listen(func(ctx context.Context, e passport.AccessTokenCreated) error {
 | `passport:purge [--days=7]` | Delete expired and revoked codes and tokens. Scheduled daily. |
 | `passport:prune-clients [--days=7] [--force]` | Delete registered clients without a live token. Scheduled weekly. |
 
-## Testing
+## Testing an application
+
+Package `passporttest` lets an application's tests call guarded routes without an OAuth flow, as Laravel Passport's `Passport::actingAs` and `actingAsClient` do:
+
+```go
+import "github.com/reusserdesign/laravel-go-passport/passporttest"
+
+passporttest.ActingAs(t, client, user, "orders").Get("/api/orders").AssertOK()
+passporttest.ActingAsClient(t, client, nil, "orders").Post("/webhooks/orders", body).AssertOK()
+```
+
+Each sends a real access token, so scopes, `passport.RequireClient` and `passport.TokenOf` behave as in production. `passport.IssueToken` issues such a token directly, skipping the grants' checks, for tests and other trusted code.
+
+## Testing this package
 
 ```shell
 go test ./...
