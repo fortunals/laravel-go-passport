@@ -28,6 +28,9 @@ type Token struct {
 	// URL.
 	Resource  *string   `json:"resource"`
 	ExpiresAt time.Time `json:"expires_at"`
+	// Transient is set for the API cookie of the application's own
+	// JavaScript, which has every scope and no record.
+	Transient bool `json:"transient"`
 
 	config *Config
 }
@@ -50,7 +53,9 @@ func TokenOf(r *web.Request) (*Token, error) {
 func liveToken(r *web.Request) (*Token, *Client, error) {
 	bearer := r.BearerToken()
 	if bearer == "" {
-		return nil, nil, nil
+		token, err := cookieToken(r)
+
+		return token, nil, err
 	}
 	server := From(r)
 	keys, err := server.Keys()
@@ -111,7 +116,7 @@ func Guard[U any](r *web.Request) (*U, error) {
 	if user == nil || err != nil {
 		return nil, err
 	}
-	if !mayConnect(r, user, client) {
+	if client != nil && !mayConnect(r, user, client) {
 		return nil, nil
 	}
 

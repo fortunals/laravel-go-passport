@@ -82,10 +82,12 @@ func newAppWith(t testing.TB, configure func(cfg *passport.Config), with ...lara
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(auth.Session[User]{})
 			m.Web.Append(inertia.Middleware{})
+			m.Web.Append(passport.CreateFreshAPIToken{})
 		},
 		Routes: laravel.Routes{
 			Web: func(route *routing.Router, _ *config.Config) {
 				route.Get("/login", func(*web.Request) *web.Response { return web.Text("Log in") }).Name("login")
+				route.Get("/home", func(*web.Request) *web.Response { return web.Text("Home") })
 			},
 			Bare: func(route *routing.Router, _ *config.Config) {
 				guarded := passport.Authenticate[User]()

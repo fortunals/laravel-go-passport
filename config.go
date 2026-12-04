@@ -46,6 +46,14 @@ type Config struct {
 
 	Registration RegistrationConfig
 
+	// Cookie names the API cookie [CreateFreshAPIToken] sets: laravel_token
+	// unless changed.
+	Cookie string
+	// IgnoreCSRFToken accepts the API cookie without the CSRF token. Only
+	// set it when the cookie can't come from another site, such as with
+	// SameSite=Strict.
+	IgnoreCSRFToken bool
+
 	// PurgeAfterDays deletes revoked and expired tokens and codes daily, once
 	// they're this old. Zero keeps them.
 	PurgeAfterDays int
@@ -101,6 +109,7 @@ func configFromEnv(env *config.Env) Config {
 		DeviceCodeLifetime:              10 * time.Minute,
 		DevicePollingInterval:           5 * time.Second,
 		Scopes:                          MCPScopes(),
+		Cookie:                          "laravel_token",
 		PurgeAfterDays:                  7,
 		PruneRegisteredClientsAfterDays: 7,
 		Registration: RegistrationConfig{

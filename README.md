@@ -123,6 +123,16 @@ token, err := passport.CreateToken(r, user.ID, "Deploy script", "orders")
 
 A token takes registered scopes, or `passport.AllScopes` (`*`), which grants every scope and which only personal access tokens may hold. It lasts `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` and has no refresh token. `passport.Tokens(ctx, userID)` lists a user's live tokens for a settings page, and `passport.RevokeToken(ctx, userID, id)` revokes one. They aren't among the user's `passport.Connections`.
 
+### The application's own JavaScript
+
+An application's front end can call its own API without handling tokens. Add `passport.CreateFreshAPIToken{}` to the web group, after `auth.Session`:
+
+```go
+m.Web.Append(passport.CreateFreshAPIToken{})
+```
+
+It gives a signed-in user's browser an encrypted `laravel_token` cookie on each `GET`, lasting as long as a session. `passport.Authenticate` accepts the cookie when the request also carries the session's CSRF token in an `X-CSRF-TOKEN` header, or in the `X-XSRF-TOKEN` header that Axios sends from the `XSRF-TOKEN` cookie, so another site can't use it. Such a request acts for the user with every scope, and `passport.TokenOf(r).Transient` is set. `cfg.Cookie` renames the cookie, and `cfg.IgnoreCSRFToken` drops the CSRF check.
+
 ## Guarding MCP servers
 
 Guard the MCP route with `passport.Authenticate[models.User]()`, and check each tool's scope from the MCP server's per-tool authorization hook. Read-only tools need `mcp:read`, others `mcp:write`, and `mcp:use` grants both:
