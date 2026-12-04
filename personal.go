@@ -99,12 +99,12 @@ func Tokens(ctx context.Context, userID int64) ([]AccessToken, error) {
 // RevokeToken revokes userID's personal access token id, reporting whether
 // there was a live one to revoke.
 func RevokeToken(ctx context.Context, userID int64, id string) (bool, error) {
-	revoked, err := model.Query[AccessToken]().
-		WhereEq("id", id).
-		WhereEq("user_id", userID).
-		WhereIn("client_id", personalAccessClients()).
-		WhereEq("revoked", false).
-		Update(ctx, db.Values{"revoked": true})
+	revoked, err := revokeTokens(ctx, func() *model.Builder[AccessToken] {
+		return model.Query[AccessToken]().
+			WhereEq("id", id).
+			WhereEq("user_id", userID).
+			WhereIn("client_id", personalAccessClients())
+	})
 
 	return revoked > 0, err
 }

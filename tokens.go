@@ -12,6 +12,7 @@ import (
 
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/event"
 	"go.laravel.com/model"
 	"go.laravel.com/str"
 	"go.laravel.com/web"
@@ -98,6 +99,9 @@ func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 	if err := model.Create(ctx, &token); err != nil {
 		return nil, err
 	}
+	if err := event.Dispatch(ctx, AccessTokenCreated{TokenID: token.ID, UserID: token.UserID, ClientID: token.ClientID}); err != nil {
+		return nil, err
+	}
 
 	audience := g.client.ID.String()
 	if g.resource != nil {
@@ -138,6 +142,9 @@ func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 		if err := model.Create(ctx, &record); err != nil {
 			return nil, err
 		}
+		if err := event.Dispatch(ctx, RefreshTokenCreated{RefreshTokenID: record.ID, AccessTokenID: token.ID}); err != nil {
+			return nil, err
+		}
 	}
 
 	return answer, nil
@@ -146,10 +153,9 @@ func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 // revokeAccessToken revokes an access token and the refresh tokens that could
 // replace it.
 func revokeAccessToken(ctx context.Context, id string) error {
-	if _, err := model.Query[AccessToken]().WhereEq("id", id).Update(ctx, db.Values{"revoked": true}); err != nil {
-		return err
-	}
-	_, err := model.Query[RefreshToken]().WhereEq("access_token_id", id).Update(ctx, db.Values{"revoked": true})
+	_, err := revokeTokens(ctx, func() *model.Builder[AccessToken] {
+		return model.Query[AccessToken]().WhereEq("id", id)
+	})
 
 	return err
 }
@@ -157,11 +163,9 @@ func revokeAccessToken(ctx context.Context, id string) error {
 // revokeGrant revokes every token userID granted client, so the client loses
 // access at once.
 func revokeGrant(ctx context.Context, userID int64, clientID any) error {
-	tokens := model.Query[AccessToken]().WhereEq("user_id", userID).WhereEq("client_id", clientID)
-	if _, err := model.Query[RefreshToken]().WhereIn("access_token_id", tokens.Select("id")).Update(ctx, db.Values{"revoked": true}); err != nil {
-		return err
-	}
-	_, err := tokens.WhereEq("revoked", false).Update(ctx, db.Values{"revoked": true})
+	_, err := revokeTokens(ctx, func() *model.Builder[AccessToken] {
+		return model.Query[AccessToken]().WhereEq("user_id", userID).WhereEq("client_id", clientID)
+	})
 
 	return err
 }

@@ -153,6 +153,16 @@ MCP clients name the server they want a token for in the `resource` parameter (R
 
 Passport doesn't serve protected resource metadata (RFC 9728): the MCP package does, at `/.well-known/oauth-protected-resource/...`. `passport.From(ctx).ProtectedResourceMetadata(resource)` builds it, naming this server.
 
+## Events
+
+Passport dispatches `passport.AccessTokenCreated` for each access token it issues, `passport.RefreshTokenCreated` for each refresh token, and `passport.AccessTokenRevoked` for each live access token it revokes, whether through `/oauth/revoke`, a refresh, a disconnection, `passport.RevokeToken`, or a reused code or refresh token ending a grant. Listen for them as for any event:
+
+```go
+event.Listen(func(ctx context.Context, e passport.AccessTokenCreated) error {
+	return audit.Record(ctx, "token.created", e.TokenID)
+})
+```
+
 ## Commands
 
 | Command | |
