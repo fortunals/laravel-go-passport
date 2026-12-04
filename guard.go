@@ -41,16 +41,27 @@ func (t *Token) Can(scope string) bool {
 	return slices.Contains(t.Scopes, AllScopes) || slices.Contains(t.config.Expand(t.Scopes), scope)
 }
 
-// TokenOf returns the access token in r's Authorization: Bearer header, if
-// this server signed it, it's current and not revoked, it's for the resource
-// r asks for, and its client is still active. Otherwise it returns nil.
+// TokenOf returns the access token in r's Authorization: Bearer header, or
+// the API cookie, if this server signed it, it's current and not revoked, it's
+// for the resource r asks for, its client is still active, and the user it
+// acts for, if any, can still be found and may still connect the client.
+// Otherwise it returns nil.
 func TokenOf(r *web.Request) (*Token, error) {
-	token, _, err := liveToken(r)
+	token, client, err := unverifiedToken(r)
+	if token == nil || token.UserID == nil || err != nil {
+		return token, err
+	}
+	allowed, err := From(r).allows(r, *token.UserID, client)
+	if !allowed || err != nil {
+		return nil, err
+	}
 
-	return token, err
+	return token, nil
 }
 
-func liveToken(r *web.Request) (*Token, *Client, error) {
+// unverifiedToken is TokenOf without checking the token's user, for callers
+// that find the user themselves.
+func unverifiedToken(r *web.Request) (*Token, *Client, error) {
 	bearer := r.BearerToken()
 	if bearer == "" {
 		token, err := cookieToken(r)
@@ -108,15 +119,22 @@ func liveToken(r *web.Request) (*Token, *Client, error) {
 // token acts for no user, so it doesn't pass; check those with [RequireAny]
 // or [RequireAll].
 func Guard[U any](r *web.Request) (*U, error) {
-	token, client, err := liveToken(r)
+	token, client, err := unverifiedToken(r)
 	if token == nil || token.UserID == nil || err != nil {
 		return nil, err
 	}
-	user, err := laravel.ServicesOf[*Passport[U]](r).users.Find(r, strconv.FormatInt(*token.UserID, 10))
+
+	return laravel.ServicesOf[*Passport[U]](r).allowedUser(r, *token.UserID, client)
+}
+
+// allowedUser returns the user userID, if they can still be found and, with a
+// client, may still connect it.
+func (p *Passport[U]) allowedUser(ctx context.Context, userID int64, client *Client) (*U, error) {
+	user, err := p.users.Find(ctx, strconv.FormatInt(userID, 10))
 	if user == nil || err != nil {
 		return nil, err
 	}
-	if client != nil && !mayConnect(r, user, client) {
+	if client != nil && !mayConnect(ctx, user, client) {
 		return nil, nil
 	}
 

@@ -68,6 +68,9 @@ type Server struct {
 	issuer string
 	appURL string
 	keys   func() (*Keys, error)
+	// allows reports whether the user a token acts for can still be found and
+	// may still connect client, for checks that don't know the user type.
+	allows func(ctx context.Context, userID int64, client *Client) (bool, error)
 }
 
 // From returns the Server that ctx's application installed.
@@ -115,6 +118,11 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 		config: cfg,
 		issuer: strings.TrimRight(cmp.Or(cfg.Issuer, appURL), "/"),
 		appURL: appURL,
+	}
+	server.allows = func(ctx context.Context, userID int64, client *Client) (bool, error) {
+		user, err := p.allowedUser(ctx, userID, client)
+
+		return user != nil, err
 	}
 	// Loaded on first use, so passport:keys runs before there are keys.
 	server.keys = sync.OnceValues(func() (*Keys, error) { return loadKeys(&cfg, storage, testing) })
