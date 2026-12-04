@@ -200,3 +200,9 @@ Each sends a real access token, so scopes, `passport.RequireClient` and `passpor
 ```shell
 go test ./...
 ```
+
+The tests use SQLite in memory. To run them on PostgreSQL or MySQL, name a database in `PASSPORT_TEST_DATABASE_URL`, and they run in copies beside it, such as `passport_test_1`, which they create and wipe:
+
+```shell
+PASSPORT_TEST_DATABASE_URL=postgres://postgres@127.0.0.1/passport go test ./...
+```

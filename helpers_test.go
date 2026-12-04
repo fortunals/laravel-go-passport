@@ -1,8 +1,10 @@
 package passport_test
 
 import (
+	"cmp"
 	"context"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -11,6 +13,8 @@ import (
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
 	"go.laravel.com/db"
+	"go.laravel.com/db/mysql"
+	"go.laravel.com/db/postgres"
 	"go.laravel.com/db/sqlite"
 	"go.laravel.com/inertia"
 	"go.laravel.com/laraveltest"
@@ -71,12 +75,14 @@ func newAppWith(t testing.TB, configure func(cfg *passport.Config), with ...lara
 		changes = append(changes, configure)
 	}
 	with = append([]laraveltest.Option{
-		laraveltest.Env(map[string]string{"DATABASE_URL": "sqlite::memory:"}),
+		// PASSPORT_TEST_DATABASE_URL runs the tests on another database, such as
+		// a Postgres or MySQL database kept for them, which they wipe.
+		laraveltest.Env(map[string]string{"DATABASE_URL": cmp.Or(os.Getenv("PASSPORT_TEST_DATABASE_URL"), "sqlite::memory:")}),
 		laraveltest.RefreshDatabase,
 	}, with...)
 
 	return laraveltest.New(t, laravel.Options{
-		Drivers:    []db.Driver{sqlite.Driver},
+		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
 		Packages:   []laravel.Package{passport.New[User](changes...)},
 		Migrations: []db.Migration{{Name: "0001_01_01_000000_create_users_table", Run: createUsersTable}},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
