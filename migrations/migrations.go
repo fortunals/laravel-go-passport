@@ -15,6 +15,7 @@ var All = []db.Migration{
 	{Name: "2026_12_03_000003_create_oauth_access_tokens_table", Run: createAccessTokensTable},
 	{Name: "2026_12_03_000004_create_oauth_refresh_tokens_table", Run: createRefreshTokensTable},
 	{Name: "2026_12_03_000005_add_resource_to_oauth_tables", Run: addResourceToTables},
+	{Name: "2026_12_04_000001_create_oauth_device_codes_table", Run: createDeviceCodesTable},
 }
 
 func createClientsTable(ctx context.Context) error {
@@ -83,4 +84,20 @@ func addResourceToTables(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// createDeviceCodesTable holds the device authorization grant's pending
+// codes (RFC 8628).
+func createDeviceCodesTable(ctx context.Context) error {
+	return schema.Create(ctx, "oauth_device_codes", func(table *schema.Blueprint) {
+		table.String("id").Length(80).Primary()
+		table.ForeignID("user_id").Nullable().Index()
+		table.ForeignUUID("client_id").Index()
+		table.String("user_code").Length(8).Unique()
+		table.JSON("scopes")
+		table.Boolean("revoked").Default(false)
+		table.Timestamp("user_approved_at").Nullable()
+		table.Timestamp("last_polled_at").Nullable()
+		table.Timestamp("expires_at")
+	})
 }

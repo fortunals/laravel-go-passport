@@ -95,7 +95,10 @@ func (s *Server) Issuer() string {
 //	GET    /oauth/authorize                         web, the consent screen
 //	POST   /oauth/authorize                         web, signed in: approve
 //	POST   /oauth/authorize/deny, DELETE /oauth/authorize   web, signed in: deny
+//	GET    /oauth/device, GET /oauth/device/authorize   web, signed in: a device's code
+//	POST   /oauth/device/authorize, POST /oauth/device/authorize/deny   web, signed in
 //	GET    /oauth/connections, DELETE /oauth/connections/{client}   web, signed in
+//	POST   /oauth/device/code                       bare, 30 a minute
 //	POST   /oauth/token, POST /oauth/revoke          bare
 //	POST   /oauth/register                          bare, 10 a minute
 //	GET    /.well-known/oauth-authorization-server[/{path...}], /.well-known/jwks.json
@@ -137,6 +140,13 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 			route.Post("/oauth/authorize", p.approve).Name("passport.authorizations.approve")
 			route.Post("/oauth/authorize/deny", p.deny).Name("passport.authorizations.deny")
 			route.Delete("/oauth/authorize", p.deny)
+			route.Get("/oauth/device", showDevice).Name("passport.device")
+			route.Get("/oauth/device/authorize", p.showDeviceAuthorization).
+				Middleware(middleware.ThrottlePerMinute(10).WithBucket("passport.device")).
+				Name("passport.device.authorizations.show")
+			route.Post("/oauth/device/authorize", p.approveDevice).Name("passport.device.authorizations.approve")
+			route.Post("/oauth/device/authorize/deny", p.denyDevice).Name("passport.device.authorizations.deny")
+			route.Delete("/oauth/device/authorize", p.denyDevice)
 			route.Get("/oauth/connections", p.connections).Name("passport.connections.index")
 			route.Delete("/oauth/connections/{client}", p.disconnect).Name("passport.connections.destroy")
 		})
@@ -147,6 +157,9 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 		// to guess.
 		route.Post("/oauth/token", issueToken).Name("passport.token")
 		route.Post("/oauth/revoke", revokeToken).Name("passport.token.revoke")
+		route.Post("/oauth/device/code", requestDeviceCode).
+			Middleware(middleware.ThrottlePerMinute(30).WithBucket("passport.device.code")).
+			Name("passport.device.code")
 		if cfg.Registration.Enabled {
 			route.Post("/oauth/register", registerClient).
 				Middleware(middleware.ThrottlePerMinute(10).WithBucket("passport.register")).

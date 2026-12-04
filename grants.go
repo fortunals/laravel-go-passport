@@ -63,6 +63,7 @@ type tokenRequest struct {
 	RedirectURI  string `json:"redirect_uri"`
 	CodeVerifier string `json:"code_verifier"`
 	RefreshToken string `json:"refresh_token"`
+	DeviceCode   string `json:"device_code"`
 	// Scope is a pointer, since an empty scope on a refresh keeps the scopes.
 	Scope    *string `json:"scope"`
 	Resource string  `json:"resource"`
@@ -87,6 +88,8 @@ func issueToken(r *web.Request) *web.Response {
 		answer, failure, err = refresh(r, client, input)
 	case "client_credentials":
 		answer, failure, err = clientCredentials(r, client, input)
+	case GrantDeviceCode:
+		answer, failure, err = exchangeDeviceCode(r, client, input)
 	case "":
 		failure = badRequest("invalid_request", "The request names no grant type.")
 	default:
@@ -220,17 +223,9 @@ func clientCredentials(ctx context.Context, client *Client, input tokenRequest) 
 		return nil, unauthorizedClient(), nil
 	}
 	server := From(ctx)
-	var scopes []string
-	if input.Scope != nil {
-		scopes = strings.Fields(*input.Scope)
-	}
-	for _, scope := range scopes {
-		if _, ok := server.config.Scope(scope); !ok {
-			return nil, badRequest("invalid_scope", "The request asks for a scope that doesn't exist."), nil
-		}
-	}
-	if len(scopes) == 0 {
-		scopes = slices.Clone(server.config.DefaultScopes)
+	scopes, failure := server.requestedScopes(input.Scope)
+	if failure != nil {
+		return nil, failure, nil
 	}
 	resource, failure := server.boundResource(nil, input.Resource)
 	if failure != nil {

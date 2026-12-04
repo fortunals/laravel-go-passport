@@ -79,6 +79,7 @@ type MakeClient struct {
 	public            bool
 	clientCredentials bool
 	personal          bool
+	device            bool
 	skipConsent       bool
 	user              int64
 }
@@ -92,6 +93,7 @@ func (c *MakeClient) Flags(f *flag.FlagSet) {
 	f.Var(&c.redirectURIs, "redirect-uri", "A URI the client may redirect users back to. Repeat it for several.")
 	f.BoolVar(&c.public, "public", false, "A public client, such as a native or single-page app, which keeps no secret and must use PKCE")
 	f.BoolVar(&c.clientCredentials, "client-credentials", false, "A client that gets tokens for itself with the client credentials grant")
+	f.BoolVar(&c.device, "device", false, "A client for devices without a browser, such as a TV or a CLI, that use the device authorization grant")
 	f.BoolVar(&c.personal, "personal", false, "The client that personal access tokens belong to")
 	f.BoolVar(&c.skipConsent, "skip-consent", false, "Approve users' requests without a consent screen, for the application's own clients")
 	f.Int64Var(&c.user, "user", 0, "The ID of the user who owns the client")
@@ -104,9 +106,9 @@ func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
 	switch {
 	case strings.TrimSpace(c.name) == "":
 		return errors.New("a client needs a --name")
-	case c.personal && c.clientCredentials:
-		return errors.New("choose one of --personal and --client-credentials")
-	case c.personal:
+	case btoi(c.personal)+btoi(c.clientCredentials)+btoi(c.device) > 1:
+		return errors.New("choose one of --personal, --client-credentials and --device")
+	case c.personal, c.device:
 	case !c.clientCredentials && len(c.redirectURIs) == 0:
 		return errors.New("a client that signs users in needs at least one --redirect-uri")
 	case c.clientCredentials && c.public:
@@ -121,6 +123,9 @@ func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
 	}
 	if c.clientCredentials {
 		client.GrantTypes = db.NewJSON([]string{"client_credentials"})
+	}
+	if c.device {
+		client.GrantTypes = db.NewJSON([]string{GrantDeviceCode, "refresh_token"})
 	}
 	if c.personal {
 		// It authenticates nowhere, so it keeps no secret.
@@ -184,6 +189,11 @@ func (c *Purge) Run(ctx context.Context, out *console.Console) error {
 	if err != nil {
 		return err
 	}
+	deviceCodes, err := model.Query[DeviceCode]().WhereLt("expires_at", cutoff).Delete(ctx)
+	if err != nil {
+		return err
+	}
+	codes += deviceCodes
 
 	// An access token stays while a refresh token can still replace it.
 	tokens, err := model.Query[AccessToken]().
@@ -289,6 +299,17 @@ func deleteClient(ctx context.Context, client *Client) error {
 	if _, err := model.Query[AuthCode]().WhereEq("client_id", client.ID).Delete(ctx); err != nil {
 		return err
 	}
+	if _, err := model.Query[DeviceCode]().WhereEq("client_id", client.ID).Delete(ctx); err != nil {
+		return err
+	}
 
 	return model.Delete(ctx, client)
+}
+
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
 }

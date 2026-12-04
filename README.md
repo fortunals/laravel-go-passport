@@ -1,6 +1,6 @@
 # Passport for Laravel for Go
 
-An OAuth 2 authorization server for [Laravel for Go](https://go.laravel.com), after [Laravel Passport](https://github.com/laravel/passport): authorization codes with PKCE, rotating refresh tokens with reuse detection, client credentials, personal access tokens, dynamic client registration (RFC 7591) for MCP clients such as Claude, a consent screen, revocation (RFC 7009), discovery (RFC 8414), and resource-bound tokens (RFC 8707).
+An OAuth 2 authorization server for [Laravel for Go](https://go.laravel.com), after [Laravel Passport](https://github.com/laravel/passport): authorization codes with PKCE, rotating refresh tokens with reuse detection, client credentials, the device authorization grant (RFC 8628), personal access tokens, dynamic client registration (RFC 7591) for MCP clients such as Claude, a consent screen, revocation (RFC 7009), discovery (RFC 8414), and resource-bound tokens (RFC 8707).
 
 The signing keys use Laravel Passport's file names, `storage/oauth-private.key` and `storage/oauth-public.key`, so an application moving from PHP can keep its keys.
 
@@ -75,7 +75,10 @@ passport.New[models.User](func(cfg *passport.Config) {
 | `POST /oauth/authorize` | web, signed in | Approve |
 | `POST /oauth/authorize/deny`, `DELETE /oauth/authorize` | web, signed in | Deny |
 | `GET /oauth/connections`, `DELETE /oauth/connections/{client}` | web, signed in | The user's connected apps |
+| `GET /oauth/device`, `GET /oauth/device/authorize` | web, signed in | Where users type in a device's code, Inertia page `oauth/device`, then its consent screen |
+| `POST /oauth/device/authorize`, `POST /oauth/device/authorize/deny`, `DELETE /oauth/device/authorize` | web, signed in | Approve or deny a device |
 | `POST /oauth/token`, `POST /oauth/revoke` | bare | Tokens |
+| `POST /oauth/device/code` | bare, 30 a minute | A device starts the device flow |
 | `POST /oauth/register` | bare, 10 a minute | Dynamic client registration |
 | `GET /.well-known/oauth-authorization-server[/{path...}]`, `GET /.well-known/jwks.json` | bare | Discovery |
 
@@ -89,6 +92,12 @@ The application renders two Inertia pages:
 - `oauth/authorize-expired`, with a `409`, for a consent screen that went stale.
 
 Approve and deny with native form posts of `_token` and `auth_token`, not Inertia visits, since the answer redirects to the client's site. To approve fewer scopes than the client asked for, such as read-only access, also post them as `scope`.
+
+### Devices
+
+Devices without a browser or keyboard, such as a TV or a CLI, use the device authorization grant (RFC 8628). Create their client with `passport:client --device`, adding `--public` when the device can't keep a secret. The device posts its `client_id` and `scope` to `/oauth/device/code` and shows the user the `user_code` and `verification_uri` it gets back, then polls `/oauth/token` with `grant_type=urn:ietf:params:oauth:grant-type:device_code` and its `device_code`, every `interval` seconds, until the user answers.
+
+The application renders one more Inertia page, `oauth/device`, which gets `userCode`, `authorizeUrl`, `error` (why a code wasn't accepted, with a `422`) and `status` (`approved` or `denied` once the user answers). Its form sends `user_code` to `authorizeUrl` with a `GET`. A valid code opens the `oauth/authorize` consent screen with `device: true` and `userCode` added, whose approve and deny URLs lead back to `oauth/device`. Code entry is limited to 10 tries a minute for each user.
 
 ## Guarding API routes
 
@@ -135,6 +144,7 @@ Passport doesn't serve protected resource metadata (RFC 9728): the MCP package d
 | `passport:keys [--force]` | Create the signing keys. `--force` replaces them and ends every grant. |
 | `passport:client --name=... [--redirect-uri=...]... [--public] [--client-credentials] [--skip-consent] [--user=ID]` | Create a client. The secret is shown once. |
 | `passport:client --personal [--name=...]` | Create the personal access client. |
+| `passport:client --device --name=... [--public]` | Create a client for devices. |
 | `passport:purge [--days=7]` | Delete expired and revoked codes and tokens. Scheduled daily. |
 | `passport:prune-clients [--days=7] [--force]` | Delete registered clients without a live token. Scheduled weekly. |
 

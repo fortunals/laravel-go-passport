@@ -48,7 +48,9 @@ type pending struct {
 	CodeChallenge       *string  `json:"code_challenge"`
 	CodeChallengeMethod *string  `json:"code_challenge_method"`
 	Resource            *string  `json:"resource"`
-	CreatedAt           int64    `json:"created_at"`
+	// DeviceCodeID is the device code a device flow's consent screen approves.
+	DeviceCodeID string `json:"device_code_id,omitempty"`
+	CreatedAt    int64  `json:"created_at"`
 }
 
 // rejection is why an authorization request can't go on. Without a redirect
@@ -127,7 +129,17 @@ func (p *Passport[U]) showAuthorization(r *web.Request) *web.Response {
 
 	remember(r, request)
 
-	return inertia.Render("oauth/authorize", inertia.Props{
+	return consentScreen(r, client, request, inertia.Props{
+		"approveUrl": urls.To(r, "/oauth/authorize"),
+		"denyUrl":    urls.To(r, "/oauth/authorize/deny"),
+	})
+}
+
+// consentScreen renders the oauth/authorize page for a pending request, with
+// props added to the ones every consent screen has.
+func consentScreen(r *web.Request, client *Client, request *pending, props inertia.Props) *web.Response {
+	server := From(r)
+	all := inertia.Props{
 		"client": map[string]any{
 			"id":           client.ID.String(),
 			"name":         client.Name,
@@ -140,9 +152,12 @@ func (p *Passport[U]) showAuthorization(r *web.Request) *web.Response {
 		"includedScopes": server.describe(server.config.Expand(request.Scopes)),
 		"authToken":      request.Token,
 		"csrfToken":      r.Session().Token(),
-		"approveUrl":     urls.To(r, "/oauth/authorize"),
-		"denyUrl":        urls.To(r, "/oauth/authorize/deny"),
-	})
+	}
+	for key, value := range props {
+		all[key] = value
+	}
+
+	return inertia.Render("oauth/authorize", all)
 }
 
 type decision struct {
@@ -157,7 +172,7 @@ type decision struct {
 // redirect to the client's site.
 func (p *Passport[U]) approve(r *web.Request) *web.Response {
 	input, _ := r.Bind[decision]()
-	request, err := take(r, input.AuthToken)
+	request, err := take(r, input.AuthToken, false)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -175,23 +190,32 @@ func (p *Passport[U]) approve(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusForbidden, "You can't connect this application.")
 	}
 
-	scopes := request.Scopes
-	if chosen := strings.Fields(input.Scope); len(chosen) > 0 {
-		allowed := From(r).config.Expand(request.Scopes)
-		if slices.ContainsFunc(chosen, func(scope string) bool { return !slices.Contains(allowed, scope) }) {
-			return web.Abortf(http.StatusBadRequest, "Only scopes the client asked for can be approved.")
-		}
-		scopes = chosen
+	scopes, ok := From(r).chosenScopes(request.Scopes, input.Scope)
+	if !ok {
+		return web.Abortf(http.StatusBadRequest, "Only scopes the client asked for can be approved.")
 	}
 
 	return approvePending(r, request, scopes)
+}
+
+// chosenScopes returns the scopes the user approved: those the client asked
+// for, or narrower ones the consent screen posted as scope. It reports false
+// when the user chose a scope the client didn't ask for.
+func (s *Server) chosenScopes(asked []string, chosen string) ([]string, bool) {
+	narrower := strings.Fields(chosen)
+	if len(narrower) == 0 {
+		return asked, true
+	}
+	allowed := s.config.Expand(asked)
+
+	return narrower, !slices.ContainsFunc(narrower, func(scope string) bool { return !slices.Contains(allowed, scope) })
 }
 
 // deny answers POST /oauth/authorize/deny and DELETE /oauth/authorize: the
 // user denies, and the client hears so.
 func (p *Passport[U]) deny(r *web.Request) *web.Response {
 	input, _ := r.Bind[decision]()
-	request, err := take(r, input.AuthToken)
+	request, err := take(r, input.AuthToken, false)
 	if err != nil {
 		return web.Fail(err)
 	}
@@ -396,11 +420,12 @@ func remember(r *web.Request, request *pending) {
 }
 
 // take removes the pending request behind a consent screen's token from the
-// session, returning it if it's still live and belongs to the signed-in user.
-func take(r *web.Request, token string) (*pending, error) {
+// session, returning it if it's still live, belongs to the signed-in user,
+// and is for a device when device is set, or else for a redirect.
+func take(r *web.Request, token string, device bool) (*pending, error) {
 	all, _ := r.Session().Value[[]pending](pendingKey)
 	i := slices.IndexFunc(all, func(request pending) bool {
-		return subtle.ConstantTimeCompare([]byte(request.Token), []byte(token)) == 1
+		return subtle.ConstantTimeCompare([]byte(request.Token), []byte(token)) == 1 && (request.DeviceCodeID != "") == device
 	})
 	if i < 0 {
 		return nil, nil

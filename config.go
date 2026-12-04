@@ -33,6 +33,11 @@ type Config struct {
 	// year unless set.
 	PersonalAccessTokenLifetime time.Duration
 	AuthCodeLifetime            time.Duration
+	// DeviceCodeLifetime is how long a device's user has to approve it.
+	DeviceCodeLifetime time.Duration
+	// DevicePollingInterval is how often a device may ask whether it's been
+	// approved.
+	DevicePollingInterval time.Duration
 
 	// Scopes are those clients may ask for: the MCP scopes unless changed.
 	Scopes []Scope
@@ -93,6 +98,8 @@ func configFromEnv(env *config.Env) Config {
 		RefreshTokenLifetime:            days(env.Int("PASSPORT_REFRESH_TOKEN_DAYS", 60)),
 		PersonalAccessTokenLifetime:     days(env.Int("PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS", 365)),
 		AuthCodeLifetime:                10 * time.Minute,
+		DeviceCodeLifetime:              10 * time.Minute,
+		DevicePollingInterval:           5 * time.Second,
 		Scopes:                          MCPScopes(),
 		PurgeAfterDays:                  7,
 		PruneRegisteredClientsAfterDays: 7,
