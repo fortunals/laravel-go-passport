@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"go.laravel.com/db"
 	"go.laravel.com/hash"
 	"go.laravel.com/model"
+	"go.laravel.com/rate"
 	"go.laravel.com/web"
 )
 
@@ -295,12 +297,37 @@ func authenticateClient(r *web.Request, id, secret string) (*Client, *oauthError
 	if client == nil || err != nil {
 		return nil, invalidClient(basic), err
 	}
-	if client.Secret != nil && (secret == "" || !hash.Check(secret, *client.Secret)) {
+	if client.Secret == nil {
+		return client, nil, nil
+	}
+
+	// Each check is a bcrypt hash, so failed ones are limited for each client
+	// and address, rather than for the address alone, which hosted clients
+	// share.
+	key := "passport.client-auth:" + client.ID.String() + ":" + r.IP()
+	var full *rate.TooManyAttemptsError
+	quota, err := rate.Check(r, key, failedClientAuthLimit)
+	if err != nil && !errors.As(err, &full) {
+		return nil, nil, err
+	}
+	if full != nil || quota.Remaining <= 0 {
+		return nil, &oauthError{status: http.StatusTooManyRequests, code: "invalid_client", description: "Too many failed attempts. Try again in a minute.", basic: basic}, nil
+	}
+	if secret == "" || !hash.Check(secret, *client.Secret) {
+		// Reaching the limit is the next request's answer, not this one's.
+		if err := rate.Hit(r, key, failedClientAuthLimit); err != nil && !errors.As(err, &full) {
+			return nil, nil, err
+		}
+
 		return nil, invalidClient(basic), nil
 	}
 
 	return client, nil, nil
 }
+
+// failedClientAuthLimit is how many wrong secrets a client may get from one
+// address.
+var failedClientAuthLimit = rate.PerMinute(10)
 
 // basicCredentials reads HTTP Basic credentials, which are form-encoded first
 // (RFC 6749 section 2.3.1).

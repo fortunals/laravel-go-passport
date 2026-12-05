@@ -1,6 +1,7 @@
 package passport_test
 
 import (
+	"net/http"
 	"net/url"
 	"testing"
 
@@ -120,4 +121,19 @@ func TestAnyRedirectDomainDoesntMakeAnOpenRedirect(t *testing.T) {
 	client.ActingAs(taylor(t, client)).Get(query(url.Values{"response_type": {"token"}})).AssertBadRequest()
 	// A guest, with prompt=none, which answers before the login page.
 	client.NewBrowser().Get(query(url.Values{"response_type": {"code"}, "prompt": {"none"}})).AssertBadRequest()
+}
+
+func TestWrongClientSecretsAreLimited(t *testing.T) {
+	client := newApp(t)
+	client.CommandArgs([]string{"passport:client", "--name", "Reports", "--client-credentials"}).AssertSuccessful()
+	reports, err := model.Query[passport.Client]().WhereEq("name", "Reports").First(client.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrong := url.Values{"grant_type": {"client_credentials"}, "client_id": {reports.ID.String()}, "client_secret": {"wrong"}}
+
+	for range 10 {
+		client.Post("/oauth/token", wrong).AssertUnauthorized()
+	}
+	client.Post("/oauth/token", wrong).AssertStatus(http.StatusTooManyRequests).AssertJSONPath("error", "invalid_client")
 }
