@@ -74,6 +74,14 @@ func newAppWith(t testing.TB, configure func(cfg *passport.Config), with ...lara
 	if configure != nil {
 		changes = append(changes, configure)
 	}
+
+	return newAppFor(t, passport.New[User](changes...), with...)
+}
+
+// newAppFor builds the host application around a Passport the test set up.
+func newAppFor(t testing.TB, pkg *passport.Passport[User], with ...laraveltest.Option) *laraveltest.Client {
+	t.Helper()
+
 	with = append([]laraveltest.Option{
 		// PASSPORT_TEST_DATABASE_URL runs the tests on another database, such as
 		// a Postgres or MySQL database kept for them, which they wipe.
@@ -83,7 +91,7 @@ func newAppWith(t testing.TB, configure func(cfg *passport.Config), with ...lara
 
 	return laraveltest.New(t, laravel.Options{
 		Drivers:    []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
-		Packages:   []laravel.Package{passport.New[User](changes...)},
+		Packages:   []laravel.Package{pkg},
 		Migrations: []db.Migration{{Name: "0001_01_01_000000_create_users_table", Run: createUsersTable}},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(auth.Session[User]{})
