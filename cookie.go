@@ -2,6 +2,7 @@ package passport
 
 import (
 	"crypto/subtle"
+	"encoding/json"
 	"net/http"
 	"strconv"
 
@@ -38,19 +39,36 @@ type CreateFreshAPIToken struct{}
 
 func (CreateFreshAPIToken) Handle(r *web.Request, next web.Next) *web.Response {
 	res := next(r)
-	if r.Method != http.MethodGet || !auth.Check(r) || r.Session() == nil {
+	if r.Method != http.MethodGet || r.Session() == nil {
 		return res
 	}
-	server := From(r)
-	name := server.config.Cookie
+	name := From(r).config.Cookie
 	for _, sent := range res.Cookies() {
 		if sent.Name == name {
 			return res
 		}
 	}
-
 	settings := config.From(r).Session
-	value, err := crypt.Encrypt(r, apiCookie{
+	place := func(c *http.Cookie) *http.Cookie {
+		c.Path, c.Domain, c.SameSite = "/", settings.Domain, settings.SameSite
+		c.Secure = settings.Secure == config.SecureAlways || (settings.Secure == config.SecureAuto && r.IsSecure())
+
+		return c
+	}
+	// Signed out, such as after logging out: the cookie goes too.
+	if !auth.Check(r) {
+		if r.CookieValue(name) != "" {
+			res.WithCookie(place(cookie.Forget(name)))
+		}
+
+		return res
+	}
+
+	encrypter, err := crypt.From(r)
+	if err != nil {
+		return web.Fail(err)
+	}
+	payload, err := json.Marshal(apiCookie{
 		Sub:    auth.ID(r),
 		CSRF:   r.Session().Token(),
 		Expiry: date.Now(r).Add(settings.Lifetime).Unix(),
@@ -58,11 +76,11 @@ func (CreateFreshAPIToken) Handle(r *web.Request, next web.Next) *web.Response {
 	if err != nil {
 		return web.Fail(err)
 	}
-	fresh := cookie.New(name, value, settings.Lifetime)
-	fresh.Path, fresh.Domain, fresh.SameSite = "/", settings.Domain, settings.SameSite
-	fresh.Secure = settings.Secure == config.SecureAlways || (settings.Secure == config.SecureAuto && r.IsSecure())
+	// Encrypted for this cookie's name, so no other value the application
+	// encrypts can pass for one.
+	value := cookie.Encrypt(encrypter, name, string(payload))
 
-	return res.WithCookie(fresh)
+	return res.WithCookie(place(cookie.New(name, value, settings.Lifetime)))
 }
 
 // cookieToken returns the token r's API cookie stands for, when r also carries
@@ -77,17 +95,23 @@ func cookieToken(r *web.Request) (*Token, error) {
 	if err != nil {
 		return nil, err
 	}
-	payload, err := encrypter.Decrypt[apiCookie](raw)
-	if err != nil {
-		// Routes outside the web group don't decrypt cookies, so the value
-		// still has EncryptCookies' layer around it.
-		inner, ok := cookie.Decrypt(encrypter, server.config.Cookie, raw)
-		if !ok {
+	// The value is encrypted for the cookie, and once more by EncryptCookies
+	// on routes outside the web group, which don't decrypt cookies.
+	var payload apiCookie
+	value, decoded := raw, false
+	for range 2 {
+		var ok bool
+		if value, ok = cookie.Decrypt(encrypter, server.config.Cookie, value); !ok {
 			return nil, nil
 		}
-		if payload, err = encrypter.Decrypt[apiCookie](inner); err != nil {
-			return nil, nil
+		if json.Unmarshal([]byte(value), &payload) == nil && payload.Sub != "" {
+			decoded = true
+
+			break
 		}
+	}
+	if !decoded {
+		return nil, nil
 	}
 	if payload.Expiry <= date.Now(r).Unix() {
 		return nil, nil
@@ -118,7 +142,11 @@ func csrfMatches(r *web.Request, token string) bool {
 			if err != nil {
 				return false
 			}
-			sent, _ = cookie.Decrypt(encrypter, "XSRF-TOKEN", xsrf)
+			// Applications that don't encrypt XSRF-TOKEN send it as it is.
+			var ok bool
+			if sent, ok = cookie.Decrypt(encrypter, "XSRF-TOKEN", xsrf); !ok {
+				sent = xsrf
+			}
 		}
 	}
 

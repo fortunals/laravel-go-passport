@@ -54,3 +54,21 @@ func TestTheAPICookieTakesTheXSRFHeaderAxiosSends(t *testing.T) {
 
 	client.WithHeader("X-XSRF-TOKEN", xsrf).Get("/api/me").AssertOK().AssertJSONPath("email", "taylor@example.com")
 }
+
+func TestSigningOutForgetsTheAPICookie(t *testing.T) {
+	client := newApp(t)
+	user := taylor(t, client)
+	client.ActingAs(user).Get("/home").AssertOK()
+
+	home := client.Get("/home").AssertOK()
+
+	forgotten := false
+	for _, sent := range (&http.Response{Header: home.Header}).Cookies() {
+		if sent.Name == "laravel_token" && sent.MaxAge < 0 {
+			forgotten = true
+		}
+	}
+	if !forgotten {
+		t.Errorf("a signed-out page didn't forget the API cookie: %v", home.Header.Values("Set-Cookie"))
+	}
+}
