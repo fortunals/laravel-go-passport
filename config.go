@@ -67,7 +67,10 @@ type RegistrationConfig struct {
 	// Enabled opens POST /oauth/register. PASSPORT_REGISTRATION sets it.
 	Enabled bool
 	// RedirectDomains are the origins a registered client's http and https
-	// redirect URIs must be on, such as https://claude.ai. "*" allows any.
+	// redirect URIs must be on, such as https://claude.ai. "*" allows any, so
+	// anyone can register a client that redirects anywhere: then
+	// authorization errors for registered clients show a page instead of
+	// redirecting, so the server can't be used as an open redirect.
 	// PASSPORT_REDIRECT_DOMAINS sets them.
 	RedirectDomains []string
 	// CustomSchemes are the URI schemes native clients may redirect to, such

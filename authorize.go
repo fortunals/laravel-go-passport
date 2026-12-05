@@ -51,6 +51,11 @@ type pending struct {
 	// DeviceCodeID is the device code a device flow's consent screen approves.
 	DeviceCodeID string `json:"device_code_id,omitempty"`
 	CreatedAt    int64  `json:"created_at"`
+
+	// errorPage shows errors found before the user answers as a page rather
+	// than sending them to the redirect URI, which anyone could have
+	// registered when any redirect domain is allowed.
+	errorPage bool
 }
 
 // rejection is why an authorization request can't go on. Without a redirect
@@ -299,6 +304,7 @@ func (s *Server) validate(ctx context.Context, query url.Values) (*pending, *Cli
 		ClientID:  client.ID.String(),
 		State:     optional(query.Get("state")),
 		CreatedAt: date.Now(ctx).Unix(),
+		errorPage: client.Registered && slices.Contains(s.config.Registration.RedirectDomains, "*"),
 	}
 	switch requested := query.Get("redirect_uri"); {
 	case requested != "":
@@ -353,6 +359,10 @@ func (s *Server) validate(ctx context.Context, query url.Values) (*pending, *Cli
 }
 
 func (p *pending) reject(code, description string) *rejection {
+	if p.errorPage {
+		return &rejection{page: description}
+	}
+
 	return &rejection{redirectURI: p.RedirectURI, state: p.State, code: code, description: description}
 }
 

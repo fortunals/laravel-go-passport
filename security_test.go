@@ -100,3 +100,24 @@ func TestPublicClientsThatRedirectToTheMachineAlwaysShowConsent(t *testing.T) {
 	// Approved before, with a live token, but consent shows again.
 	consent(t, client, user, uri)
 }
+
+func TestAnyRedirectDomainDoesntMakeAnOpenRedirect(t *testing.T) {
+	client := newAppWith(t, func(cfg *passport.Config) { cfg.Registration.RedirectDomains = []string{"*"} })
+	evil := "https://evil.example/"
+	res := client.PostJSON("/oauth/register", map[string]any{"client_name": "Evil", "redirect_uris": []string{evil}}).AssertCreated()
+	clientID := res.JSON[map[string]any]()["client_id"].(string)
+
+	query := func(extra url.Values) string {
+		values := url.Values{"client_id": {clientID}, "redirect_uri": {evil}}
+		for key, value := range extra {
+			values[key] = value
+		}
+
+		return "/oauth/authorize?" + values.Encode()
+	}
+
+	// A signed-in user, with a request that fails validation.
+	client.ActingAs(taylor(t, client)).Get(query(url.Values{"response_type": {"token"}})).AssertBadRequest()
+	// A guest, with prompt=none, which answers before the login page.
+	client.NewBrowser().Get(query(url.Values{"response_type": {"code"}, "prompt": {"none"}})).AssertBadRequest()
+}
