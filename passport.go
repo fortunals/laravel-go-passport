@@ -61,6 +61,21 @@ func (p *Passport[U]) WithUsers(users auth.Users[U]) *Passport[U] {
 	return p
 }
 
+// Configure adds functions that change the settings read from the
+// environment, as those given to [New] do. It's for packages that build on
+// Passport, such as an OpenID Connect layer, which install it themselves.
+func (p *Passport[U]) Configure(configure ...func(cfg *Config)) *Passport[U] {
+	p.configure = append(p.configure, configure...)
+
+	return p
+}
+
+// Users returns what finds the users that tokens act for: the ones given to
+// [Passport.WithUsers], or else auth.ModelUsers.
+func (p *Passport[U]) Users() auth.Users[U] {
+	return p.users
+}
+
 // Server is the OAuth server's state that doesn't depend on the user type:
 // its settings and signing keys.
 type Server struct {
