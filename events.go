@@ -16,7 +16,7 @@ type AccessTokenCreated struct {
 	TokenID string `json:"token_id"`
 	// UserID is the user the token acts for, or nil for a client acting for
 	// itself.
-	UserID   *int64    `json:"user_id"`
+	UserID   *string   `json:"user_id"`
 	ClientID uuid.UUID `json:"client_id"`
 }
 
@@ -32,7 +32,7 @@ type RefreshTokenCreated struct {
 // [RevokeToken], or a reused code or refresh token ending a grant.
 type AccessTokenRevoked struct {
 	TokenID  string    `json:"token_id"`
-	UserID   *int64    `json:"user_id"`
+	UserID   *string   `json:"user_id"`
 	ClientID uuid.UUID `json:"client_id"`
 }
 

@@ -3,8 +3,10 @@ package passport_test
 import (
 	"errors"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
+	"uuid"
 
 	"go.laravel.com/laraveltest"
 
@@ -24,6 +26,31 @@ func TestPersonalAccessTokensNeedAPersonalAccessClient(t *testing.T) {
 	if !errors.Is(err, passport.ErrNoPersonalAccessClient) {
 		t.Fatalf("CreateToken returned %v, want ErrNoPersonalAccessClient", err)
 	}
+}
+
+func TestATextUserIDIsRefusedUnlessTheTablesKeepText(t *testing.T) {
+	client := newApp(t)
+	personalClient(t, client)
+	ctx := client.Context()
+	const userID = "01a251f8-dfb2-792f-a819-61082da0b691"
+	wantTextUserIDsError := func(operation string, err error) {
+		t.Helper()
+		if err == nil || !strings.Contains(err.Error(), "TextUserIDs") {
+			t.Errorf("%s returned %v, want an error naming Config.TextUserIDs", operation, err)
+		}
+	}
+
+	_, err := passport.CreateToken(ctx, userID, "Script")
+	wantTextUserIDsError("CreateToken", err)
+	_, err = passport.Tokens(ctx, userID)
+	wantTextUserIDsError("Tokens", err)
+	_, err = passport.RevokeToken(ctx, userID, "token")
+	wantTextUserIDsError("RevokeToken", err)
+	_, err = passport.Connections(ctx, userID)
+	wantTextUserIDsError("Connections", err)
+	wantTextUserIDsError("Disconnect", passport.Disconnect(ctx, userID, uuid.New()))
+	client.Command("passport:client --device --public --name=TV --user=" + userID).
+		AssertFailed().AssertErrorOutputContains("TextUserIDs")
 }
 
 func TestAPersonalAccessTokenActsForItsUserWithItsScopes(t *testing.T) {

@@ -49,6 +49,12 @@ type Config struct {
 	// Hooks let another package take part in the grants.
 	Hooks Hooks
 
+	// TextUserIDs keeps each user_id of the OAuth tables as text, not as a
+	// big integer, for users whose IDs are UUIDs, ULIDs or any other key that
+	// isn't an integer. Setting it adds a migration that changes the columns,
+	// in which integer IDs already stored keep their value.
+	TextUserIDs bool
+
 	// Cookie names the API cookie [CreateFreshAPIToken] sets: laravel_token
 	// unless changed.
 	Cookie string

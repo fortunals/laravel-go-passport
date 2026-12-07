@@ -24,7 +24,15 @@ Passport needs what a new application already has:
 
 - `auth.Session[models.User]{}` and `inertia.Middleware{...}` in the web group.
 - A route named `login`, where guests sign in before the consent screen.
-- A user type that implements `auth.Authenticatable`, as go.laravel.com v0.3.0 requires, with an integer ID (the OAuth tables keep `user_id` as a big integer, and Passport parses `AuthIdentifier`).
+- A user type that implements `auth.Authenticatable`, as go.laravel.com v0.3.0 requires, with an integer ID, since the OAuth tables keep `user_id` as a big integer. For users whose ID is text, such as a UUID or a ULID, set `cfg.TextUserIDs`, which adds a migration that changes those columns to strings:
+
+  ```go
+  passport.New[models.User](func(cfg *passport.Config) {
+  	cfg.TextUserIDs = true
+  })
+  ```
+
+  Either way, Passport holds the ID as `AuthIdentifier` gives it, so `Token.UserID`, `AccessToken.UserID` and the other records hold a string.
 
 To limit who may connect, implement `passport.Connector` on the user. Passport asks when the consent screen opens, when the user approves, and on every request with a token:
 
@@ -127,7 +135,7 @@ token, err := passport.CreateToken(r, user.ID, "Deploy script", "orders")
 // Show token.PlainText once: only its record is kept.
 ```
 
-A token takes registered scopes, or `passport.AllScopes` (`*`), which grants every scope and which only personal access tokens may hold. It lasts `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` and has no refresh token. `passport.Tokens(ctx, userID)` lists a user's live tokens for a settings page, and `passport.RevokeToken(ctx, userID, id)` revokes one. They aren't among the user's `passport.Connections`.
+A token takes registered scopes, or `passport.AllScopes` (`*`), which grants every scope and which only personal access tokens may hold. It lasts `PASSPORT_PERSONAL_ACCESS_TOKEN_DAYS` and has no refresh token. `passport.Tokens(ctx, userID)` lists a user's live tokens for a settings page, and `passport.RevokeToken(ctx, userID, id)` revokes one. Each takes the user's ID as the user type declares it, an integer or a string. They aren't among the user's `passport.Connections`.
 
 ## The application's own JavaScript
 

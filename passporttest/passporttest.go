@@ -11,7 +11,6 @@
 package passporttest
 
 import (
-	"strconv"
 	"testing"
 
 	"go.laravel.com/auth"
@@ -31,15 +30,14 @@ func ActingAs[U auth.Authenticatable](t testing.TB, c *laraveltest.Client, user 
 	t.Helper()
 	ctx := c.Context()
 	key := auth.ID(auth.WithUser(ctx, user))
-	userID, err := strconv.ParseInt(key, 10, 64)
-	if err != nil {
-		t.Fatalf("passporttest: the user's ID %q isn't an integer, which Passport needs", key)
+	if key == "" {
+		t.Fatal("passporttest: the user has no ID")
 	}
 	client, err := testClient(c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := passport.IssueToken(ctx, client, &userID, scopes...)
+	token, err := passport.IssueToken(ctx, client, &key, scopes...)
 	if err != nil {
 		t.Fatal(err)
 	}

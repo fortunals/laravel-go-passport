@@ -4,7 +4,6 @@ import (
 	"crypto/subtle"
 	"encoding/json"
 	"net/http"
-	"strconv"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/config"
@@ -119,13 +118,8 @@ func cookieToken(r *web.Request) (*Token, error) {
 	if !server.config.IgnoreCSRFToken && !csrfMatches(r, payload.CSRF) {
 		return nil, nil
 	}
-	userID, err := strconv.ParseInt(payload.Sub, 10, 64)
-	if err != nil {
-		return nil, nil
-	}
-
 	return &Token{
-		UserID:    &userID,
+		UserID:    &payload.Sub,
 		Scopes:    []string{AllScopes},
 		Transient: true,
 		config:    &server.config,

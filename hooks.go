@@ -39,7 +39,7 @@ type Approval struct {
 	// code is exchanged.
 	CodeID string
 	Client *Client
-	UserID int64
+	UserID string
 	// Scopes are the scopes the user approved.
 	Scopes []string
 	// Parameters are the authorization request's parameters that
@@ -54,7 +54,7 @@ type Issuance struct {
 	Client    *Client
 	// UserID is the user the tokens act for, or nil for a client acting for
 	// itself.
-	UserID *int64
+	UserID *string
 	Scopes []string
 	// AccessToken is the access token as the client receives it.
 	AccessToken string

@@ -134,7 +134,7 @@ type MakeClient struct {
 	personal          bool
 	device            bool
 	skipConsent       bool
-	user              int64
+	user              string
 }
 
 func (*MakeClient) Name() string        { return "passport:client" }
@@ -149,7 +149,7 @@ func (c *MakeClient) Flags(f *flag.FlagSet) {
 	f.BoolVar(&c.device, "device", false, "A client for devices without a browser, such as a TV or a CLI, that use the device authorization grant")
 	f.BoolVar(&c.personal, "personal", false, "The client that personal access tokens belong to")
 	f.BoolVar(&c.skipConsent, "skip-consent", false, "Approve users' requests without a consent screen, for the application's own clients")
-	f.Int64Var(&c.user, "user", 0, "The ID of the user who owns the client")
+	f.StringVar(&c.user, "user", "", "The ID of the user who owns the client")
 }
 
 func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
@@ -185,7 +185,10 @@ func (c *MakeClient) Run(ctx context.Context, out *console.Console) error {
 		client.GrantTypes = db.NewJSON([]string{GrantPersonalAccess})
 		c.public = true
 	}
-	if c.user != 0 {
+	if c.user != "" {
+		if err := From(ctx).config.checkUserID(c.user); err != nil {
+			return err
+		}
 		client.UserID = &c.user
 	}
 	plain := ""

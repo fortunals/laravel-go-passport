@@ -101,3 +101,26 @@ func createDeviceCodesTable(ctx context.Context) error {
 		table.Timestamp("expires_at")
 	})
 }
+
+// TextUserIDs changes each user_id from a big integer to text, for users
+// whose IDs are UUIDs, ULIDs or any other key that isn't an integer. Passport
+// runs it when Config.TextUserIDs is set. IDs already stored keep their value.
+var TextUserIDs = db.Migration{Name: "2026_12_07_000001_keep_oauth_user_ids_as_text", Run: keepUserIDsAsText}
+
+func keepUserIDsAsText(ctx context.Context) error {
+	required := map[string]bool{"oauth_auth_codes": true}
+	for _, table := range []string{"oauth_clients", "oauth_auth_codes", "oauth_access_tokens", "oauth_device_codes"} {
+		err := schema.Alter(ctx, table, func(blueprint *schema.Blueprint) {
+			column := blueprint.String("user_id")
+			if !required[table] {
+				column.Nullable()
+			}
+			column.Change()
+		})
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"sync"
 	"testing"
 
@@ -77,7 +78,7 @@ func TestHooksSeeApprovalsAndAddToTokenResponses(t *testing.T) {
 		t.Fatalf("Approved ran %d times, want 1", len(rec.approvals))
 	}
 	approval := rec.approvals[0]
-	if approval.GrantType != "authorization_code" || approval.Client.ID.String() != clientID || approval.UserID != user.ID {
+	if approval.GrantType != "authorization_code" || approval.Client.ID.String() != clientID || approval.UserID != strconv.FormatInt(user.ID, 10) {
 		t.Errorf("the approval is %+v", approval)
 	}
 	if approval.Parameters["nonce"] != "n-0S6_WzA2Mj" || !rec.sessionSet {
@@ -92,7 +93,7 @@ func TestHooksSeeApprovalsAndAddToTokenResponses(t *testing.T) {
 		t.Error("a hook replaced the access token")
 	}
 	issuance := rec.issuances[0]
-	if issuance.CodeID != approval.CodeID || issuance.AccessToken != tokens["access_token"] || *issuance.UserID != user.ID {
+	if issuance.CodeID != approval.CodeID || issuance.AccessToken != tokens["access_token"] || *issuance.UserID != strconv.FormatInt(user.ID, 10) {
 		t.Errorf("the issuance is %+v, want the approved code's", issuance)
 	}
 	api(client, "/api/me", tokens["access_token"]).AssertOK()

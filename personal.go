@@ -37,7 +37,7 @@ type NewToken struct {
 // registered one, or [AllScopes]; without any, it gets the DefaultScopes.
 //
 //	token, err := passport.CreateToken(r, user.ID, "Deploy script", "orders")
-func CreateToken(ctx context.Context, userID int64, name string, scopes ...string) (*NewToken, error) {
+func CreateToken[K UserKey](ctx context.Context, userID K, name string, scopes ...string) (*NewToken, error) {
 	server := From(ctx)
 	for _, scope := range scopes {
 		if _, ok := server.config.Scope(scope); !ok && scope != AllScopes {
@@ -52,9 +52,10 @@ func CreateToken(ctx context.Context, userID int64, name string, scopes ...strin
 		return nil, err
 	}
 
+	key := userKey(userID)
 	answer, err := server.issue(ctx, grant{
 		client:   client,
-		userID:   &userID,
+		userID:   &key,
 		scopes:   scopes,
 		name:     &name,
 		lifetime: server.config.PersonalAccessTokenLifetime,
@@ -86,9 +87,14 @@ func PersonalAccessClient(ctx context.Context) (*Client, error) {
 
 // Tokens returns userID's live personal access tokens, newest first, for a
 // settings page that lists and revokes them.
-func Tokens(ctx context.Context, userID int64) ([]AccessToken, error) {
+func Tokens[K UserKey](ctx context.Context, userID K) ([]AccessToken, error) {
+	key := userKey(userID)
+	if err := From(ctx).config.checkUserID(key); err != nil {
+		return nil, err
+	}
+
 	return model.Query[AccessToken]().
-		WhereEq("user_id", userID).
+		WhereEq("user_id", key).
 		WhereIn("client_id", personalAccessClients()).
 		WhereEq("revoked", false).
 		WhereGt("expires_at", date.Now(ctx)).
@@ -98,11 +104,16 @@ func Tokens(ctx context.Context, userID int64) ([]AccessToken, error) {
 
 // RevokeToken revokes userID's personal access token id, reporting whether
 // there was a live one to revoke.
-func RevokeToken(ctx context.Context, userID int64, id string) (bool, error) {
+func RevokeToken[K UserKey](ctx context.Context, userID K, id string) (bool, error) {
+	key := userKey(userID)
+	if err := From(ctx).config.checkUserID(key); err != nil {
+		return false, err
+	}
+
 	revoked, err := revokeTokens(ctx, func() *model.Builder[AccessToken] {
 		return model.Query[AccessToken]().
 			WhereEq("id", id).
-			WhereEq("user_id", userID).
+			WhereEq("user_id", key).
 			WhereIn("client_id", personalAccessClients())
 	})
 
