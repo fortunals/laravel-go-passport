@@ -155,3 +155,11 @@ func TestEscapedLineBreaksInKeysAreRestored(t *testing.T) {
 		t.Errorf("the key is %q", got)
 	}
 }
+
+func TestPublicKeyIsTheKeysPublicKey(t *testing.T) {
+	keys := testKeys()
+
+	if keys.PublicKey() == nil || !keys.PublicKey().Equal(&keys.private.PublicKey) {
+		t.Error("PublicKey isn't the key's")
+	}
+}

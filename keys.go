@@ -177,6 +177,11 @@ func (k *Keys) KID() string {
 	return k.kid
 }
 
+// PublicKey returns the public key, which checks the tokens the keys sign.
+func (k *Keys) PublicKey() *rsa.PublicKey {
+	return k.public
+}
+
 // Sign signs claims as an RS256 JWT.
 func (k *Keys) Sign(claims map[string]any) (string, error) {
 	if k.private == nil {
