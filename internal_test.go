@@ -163,3 +163,18 @@ func TestPublicKeyIsTheKeysPublicKey(t *testing.T) {
 		t.Error("PublicKey isn't the key's")
 	}
 }
+
+func TestSignWithTypeSetsTheHeadersTyp(t *testing.T) {
+	keys := testKeys()
+	token, err := keys.SignWithType("logout+jwt", map[string]any{"sub": "1", "exp": 4102444800})
+	if err != nil {
+		t.Fatal(err)
+	}
+	header, _ := b64.DecodeString(strings.Split(token, ".")[0])
+	if !strings.Contains(string(header), `"typ":"logout+jwt"`) {
+		t.Errorf("the header is %s", header)
+	}
+	if _, ok := keys.Verify(token, 0); !ok {
+		t.Error("the token doesn't verify")
+	}
+}

@@ -184,10 +184,17 @@ func (k *Keys) PublicKey() *rsa.PublicKey {
 
 // Sign signs claims as an RS256 JWT.
 func (k *Keys) Sign(claims map[string]any) (string, error) {
+	return k.SignWithType("JWT", claims)
+}
+
+// SignWithType signs claims as an RS256 JWT whose header's typ is typ, such
+// as logout+jwt, which OpenID Connect Back-Channel Logout recommends for its
+// logout tokens so they can't be mistaken for other JWTs.
+func (k *Keys) SignWithType(typ string, claims map[string]any) (string, error) {
 	if k.private == nil {
 		return "", errors.New("passport has only a public key, so it can't sign tokens")
 	}
-	header, err := json.Marshal(map[string]string{"typ": "JWT", "alg": "RS256", "kid": k.kid})
+	header, err := json.Marshal(map[string]string{"typ": typ, "alg": "RS256", "kid": k.kid})
 	if err != nil {
 		return "", err
 	}
