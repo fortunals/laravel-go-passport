@@ -103,8 +103,24 @@ func issueToken(r *web.Request) *web.Response {
 	if failure != nil {
 		return failure.response()
 	}
+	if hook := From(r).config.Hooks.Issuing; hook != nil {
+		issuance := &Issuance{
+			GrantType:   input.GrantType,
+			Client:      client,
+			UserID:      answer.token.UserID,
+			Scopes:      answer.token.Scopes.V,
+			AccessToken: answer.AccessToken,
+			Token:       answer.token,
+			CodeID:      answer.codeID,
+			Response:    map[string]any{},
+		}
+		if err := hook(r, issuance); err != nil {
+			return web.Fail(err)
+		}
+		answer.extra = issuance.Response
+	}
 
-	return noStore(web.JSON(answer))
+	return noStore(web.JSON(answer.body()))
 }
 
 func exchangeCode(ctx context.Context, client *Client, input tokenRequest) (*issued, *oauthError, error) {
@@ -162,6 +178,9 @@ func exchangeCode(ctx context.Context, client *Client, input tokenRequest) (*iss
 		return nil, failure, nil
 	}
 	answer, err := From(ctx).issue(ctx, grant{client: client, userID: &code.UserID, scopes: code.Scopes.V, resource: resource, refresh: client.HasGrantType("refresh_token")})
+	if answer != nil {
+		answer.codeID = code.ID
+	}
 
 	return answer, nil, err
 }

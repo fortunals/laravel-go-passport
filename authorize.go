@@ -10,7 +10,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"uuid"
 
 	"go.laravel.com/auth"
 	"go.laravel.com/date"
@@ -50,7 +49,9 @@ type pending struct {
 	Resource            *string  `json:"resource"`
 	// DeviceCodeID is the device code a device flow's consent screen approves.
 	DeviceCodeID string `json:"device_code_id,omitempty"`
-	CreatedAt    int64  `json:"created_at"`
+	// Parameters are the request's parameters that Hooks.Parameters names.
+	Parameters map[string]string `json:"parameters,omitempty"`
+	CreatedAt  int64             `json:"created_at"`
 
 	// errorPage shows errors found before the user answers as a page rather
 	// than sending them to the redirect URI, which anyone could have
@@ -125,7 +126,7 @@ func (p *Passport[U]) showAuthorization(r *web.Request) *web.Response {
 			}
 		}
 		if skip {
-			return approvePending(r, request, request.Scopes)
+			return approvePending(r, client, request, request.Scopes)
 		}
 	}
 	if slices.Contains(prompt, "none") {
@@ -200,7 +201,7 @@ func (p *Passport[U]) approve(r *web.Request) *web.Response {
 		return web.Abortf(http.StatusBadRequest, "Only scopes the client asked for can be approved.")
 	}
 
-	return approvePending(r, request, scopes)
+	return approvePending(r, client, request, scopes)
 }
 
 // chosenScopes returns the scopes the user approved: those the client asked
@@ -237,16 +238,12 @@ func expired() *web.Response {
 	return inertia.Render("oauth/authorize-expired").WithStatus(http.StatusConflict)
 }
 
-func approvePending(r *web.Request, request *pending, scopes []string) *web.Response {
-	clientID, err := uuid.Parse(request.ClientID)
-	if err != nil {
-		return web.Abortf(http.StatusBadRequest, "The client is no longer active.")
-	}
+func approvePending(r *web.Request, client *Client, request *pending, scopes []string) *web.Response {
 	code := secret()
 	record := AuthCode{
 		ID:                  sha256Hex(code),
 		UserID:              request.UserID,
-		ClientID:            clientID,
+		ClientID:            client.ID,
 		Scopes:              db.NewJSON(nonNil(scopes)),
 		CodeChallenge:       request.CodeChallenge,
 		CodeChallengeMethod: request.CodeChallengeMethod,
@@ -258,6 +255,19 @@ func approvePending(r *web.Request, request *pending, scopes []string) *web.Resp
 	}
 	if err := model.Create(r, &record); err != nil {
 		return web.Fail(err)
+	}
+	if hook := From(r).config.Hooks.Approved; hook != nil {
+		approval := Approval{
+			GrantType:  "authorization_code",
+			CodeID:     record.ID,
+			Client:     client,
+			UserID:     record.UserID,
+			Scopes:     record.Scopes.V,
+			Parameters: request.Parameters,
+		}
+		if err := hook(r, approval); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return inertia.Location(withQuery(request.RedirectURI, "code", code, "state", deref(request.State)))
@@ -332,6 +342,15 @@ func (s *Server) validate(ctx context.Context, query url.Values) (*pending, *Cli
 	}
 	if len(request.Scopes) == 0 {
 		request.Scopes = slices.Clone(s.config.DefaultScopes)
+	}
+
+	for _, name := range s.config.Hooks.Parameters {
+		if value := query.Get(name); value != "" {
+			if request.Parameters == nil {
+				request.Parameters = map[string]string{}
+			}
+			request.Parameters[name] = value
+		}
 	}
 
 	if resource := query.Get("resource"); resource != "" {

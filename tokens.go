@@ -28,6 +28,31 @@ type issued struct {
 	Scope        string `json:"scope"`
 
 	token *AccessToken
+	// codeID is the code the grant exchanged, if any.
+	codeID string
+	// extra holds members Hooks.Issuing adds.
+	extra map[string]any
+}
+
+// body is the answer to send: the issued tokens, with any members a hook
+// added, which can't replace the tokens'.
+func (a *issued) body() any {
+	if len(a.extra) == 0 {
+		return a
+	}
+	body := map[string]any{}
+	for name, value := range a.extra {
+		body[name] = value
+	}
+	body["token_type"] = a.TokenType
+	body["expires_in"] = a.ExpiresIn
+	body["access_token"] = a.AccessToken
+	body["scope"] = a.Scope
+	if a.RefreshToken != "" {
+		body["refresh_token"] = a.RefreshToken
+	}
+
+	return body
 }
 
 // secret returns a random secret for a code or token: 64 letters and digits,

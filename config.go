@@ -46,6 +46,9 @@ type Config struct {
 
 	Registration RegistrationConfig
 
+	// Hooks let another package take part in the grants.
+	Hooks Hooks
+
 	// Cookie names the API cookie [CreateFreshAPIToken] sets: laravel_token
 	// unless changed.
 	Cookie string

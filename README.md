@@ -163,6 +163,16 @@ event.Listen(func(ctx context.Context, e passport.AccessTokenCreated) error {
 })
 ```
 
+## Building on Passport
+
+Another package, such as an OpenID Connect layer, can take part in the grants through `cfg.Hooks`, set from a function given to `passport.New` or `Passport.Configure`:
+
+- `Parameters` names authorization request parameters, such as `nonce`, that Passport keeps until the user answers.
+- `Approved` runs when a user's approval makes a code, an authorization code or a device's, in the request that approves, with the user's session and those parameters.
+- `Issuing` runs before the token endpoint answers, for every grant, and may add members to the answer, such as `id_token`. It names the code exchanged, if any, as `Approved` did.
+
+`Passport.Users` returns what finds the users that tokens act for.
+
 ## Commands
 
 | Command | |

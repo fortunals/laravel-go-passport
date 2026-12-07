@@ -177,6 +177,9 @@ func exchangeDeviceCode(ctx context.Context, client *Client, input tokenRequest)
 		return nil, invalidGrant("The device code has already been used."), nil
 	}
 	answer, err := server.issue(ctx, grant{client: client, userID: code.UserID, scopes: code.Scopes.V, refresh: client.HasGrantType("refresh_token")})
+	if answer != nil {
+		answer.codeID = code.ID
+	}
 
 	return answer, nil, err
 }
@@ -286,6 +289,12 @@ func (p *Passport[U]) approveDevice(r *web.Request) *web.Response {
 	}
 	if approved == 0 {
 		return expired()
+	}
+	if hook := From(r).config.Hooks.Approved; hook != nil {
+		approval := Approval{GrantType: GrantDeviceCode, CodeID: request.DeviceCodeID, Client: client, UserID: request.UserID, Scopes: scopes}
+		if err := hook(r, approval); err != nil {
+			return web.Fail(err)
+		}
 	}
 
 	return devicePage(r, inertia.Props{"status": "approved"})
