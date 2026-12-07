@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -94,7 +93,7 @@ func (s *Server) resourceOf(r *web.Request) string {
 type grant struct {
 	client *Client
 	// userID is the user the token acts for, or nil for the client itself.
-	userID   *int64
+	userID   *string
 	scopes   []string
 	resource *string
 	// refresh adds a refresh token.
@@ -110,6 +109,11 @@ func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 	keys, err := s.Keys()
 	if err != nil {
 		return nil, err
+	}
+	if g.userID != nil {
+		if err := s.config.checkUserID(*g.userID); err != nil {
+			return nil, err
+		}
 	}
 	now := date.Now(ctx)
 	expiresAt := now.Add(cmp.Or(g.lifetime, s.config.AccessTokenLifetime))
@@ -144,7 +148,7 @@ func (s *Server) issue(ctx context.Context, g grant) (*issued, error) {
 		"scopes":    token.Scopes.V,
 	}
 	if g.userID != nil {
-		claims["sub"] = strconv.FormatInt(*g.userID, 10)
+		claims["sub"] = *g.userID
 	}
 	signed, err := keys.Sign(claims)
 	if err != nil {
@@ -188,7 +192,7 @@ func revokeAccessToken(ctx context.Context, id string) error {
 
 // revokeGrant revokes every token userID granted client, so the client loses
 // access at once.
-func revokeGrant(ctx context.Context, userID int64, clientID any) error {
+func revokeGrant(ctx context.Context, userID string, clientID any) error {
 	_, err := revokeTokens(ctx, func() *model.Builder[AccessToken] {
 		return model.Query[AccessToken]().WhereEq("user_id", userID).WhereEq("client_id", clientID)
 	})
@@ -213,7 +217,7 @@ func daysAgo(ctx context.Context, days int) time.Time {
 // skips every grant's checks: it's for tests, such as package passporttest's,
 // and for trusted code that has already decided the token is due. It never
 // grants [AllScopes], which only [CreateToken] may.
-func IssueToken(ctx context.Context, client *Client, userID *int64, scopes ...string) (string, error) {
+func IssueToken(ctx context.Context, client *Client, userID *string, scopes ...string) (string, error) {
 	for _, scope := range scopes {
 		if _, ok := From(ctx).config.Scope(scope); !ok {
 			return "", fmt.Errorf("passport: the scope %q doesn't exist", scope)

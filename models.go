@@ -16,8 +16,8 @@ import (
 type Client struct {
 	ID uuid.UUID `json:"id"`
 	// UserID is the user who owns the client, if a user created it.
-	UserID *int64 `json:"user_id"`
-	Name   string `json:"name"`
+	UserID *string `json:"user_id"`
+	Name   string  `json:"name"`
 	// Secret is the secret's bcrypt hash. Public clients, such as native apps
 	// and MCP connectors, have none.
 	Secret       *string           `json:"-"`
@@ -101,7 +101,7 @@ func (c *Client) Identifiable() bool {
 type AuthCode struct {
 	// ID is the SHA-256 hash of the code the client holds.
 	ID       string            `json:"id"`
-	UserID   int64             `json:"user_id"`
+	UserID   string            `json:"user_id"`
 	ClientID uuid.UUID         `json:"client_id"`
 	Scopes   db.JSON[[]string] `json:"scopes"`
 	// RedirectURI is the one the authorization request named, which the token
@@ -124,7 +124,7 @@ type AccessToken struct {
 	ID string `json:"id"`
 	// UserID is the user the token acts for, or nil for a client credentials
 	// token.
-	UserID   *int64            `json:"user_id"`
+	UserID   *string           `json:"user_id"`
 	ClientID uuid.UUID         `json:"client_id"`
 	Name     *string           `json:"name"`
 	Scopes   db.JSON[[]string] `json:"scopes"`

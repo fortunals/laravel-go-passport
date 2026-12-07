@@ -4,11 +4,9 @@ import (
 	"cmp"
 	"context"
 	"crypto/subtle"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
-	"strconv"
 	"strings"
 
 	"go.laravel.com/auth"
@@ -35,7 +33,7 @@ const (
 // pending is an authorization request the user is looking at.
 type pending struct {
 	Token    string `json:"token"`
-	UserID   int64  `json:"user_id"`
+	UserID   string `json:"user_id"`
 	ClientID string `json:"client_id"`
 	// RedirectURI is the request's, or the client's only one.
 	RedirectURI string `json:"redirect_uri"`
@@ -473,12 +471,11 @@ func take(r *web.Request, token string, device bool) (*pending, error) {
 	return &request, nil
 }
 
-// currentUserID returns the signed-in user's ID. The OAuth tables keep it in
-// integer columns.
-func currentUserID(ctx context.Context) (int64, error) {
-	id, err := strconv.ParseInt(auth.ID(ctx), 10, 64)
-	if err != nil {
-		return 0, fmt.Errorf("passport: the user's ID %q isn't an integer, which the oauth tables need", auth.ID(ctx))
+// currentUserID returns the signed-in user's ID, as auth.ID gives it.
+func currentUserID(ctx context.Context) (string, error) {
+	id := auth.ID(ctx)
+	if err := From(ctx).config.checkUserID(id); err != nil {
+		return "", err
 	}
 
 	return id, nil

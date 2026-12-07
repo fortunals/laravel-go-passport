@@ -33,7 +33,7 @@ type DeviceCode struct {
 	// ID is the SHA-256 hash of the device code the device polls with.
 	ID string `json:"id"`
 	// UserID is the user who approved the device, once one has.
-	UserID   *int64    `json:"user_id"`
+	UserID   *string   `json:"user_id"`
 	ClientID uuid.UUID `json:"client_id"`
 	// UserCode is what the user types in: eight letters, kept without the
 	// dash shown between its halves.

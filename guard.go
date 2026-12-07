@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"uuid"
@@ -22,7 +21,7 @@ type Token struct {
 	ClientID uuid.UUID `json:"client_id"`
 	// UserID is the user the token acts for, or nil for a client acting for
 	// itself.
-	UserID *int64   `json:"user_id"`
+	UserID *string  `json:"user_id"`
 	Scopes []string `json:"scopes"`
 	// Resource is the resource the token is bound to, such as an MCP server's
 	// URL.
@@ -129,8 +128,8 @@ func Guard[U auth.Authenticatable](r *web.Request) (*U, error) {
 
 // allowedUser returns the user userID, if they can still be found and, with a
 // client, may still connect it.
-func (p *Passport[U]) allowedUser(ctx context.Context, userID int64, client *Client) (*U, error) {
-	user, err := p.users.Find(ctx, strconv.FormatInt(userID, 10))
+func (p *Passport[U]) allowedUser(ctx context.Context, userID string, client *Client) (*U, error) {
+	user, err := p.users.Find(ctx, userID)
 	if user == nil || err != nil {
 		return nil, err
 	}

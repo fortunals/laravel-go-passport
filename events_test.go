@@ -1,6 +1,7 @@
 package passport_test
 
 import (
+	"strconv"
 	"testing"
 	"uuid"
 
@@ -17,7 +18,7 @@ func TestIssuingAndRevokingTokensDispatchesEvents(t *testing.T) {
 	clientID, tokens := connect(t, client, user, "mcp:use")
 
 	dispatched.AssertDispatched(func(e passport.AccessTokenCreated) bool {
-		return e.UserID != nil && *e.UserID == user.ID && e.ClientID.String() == clientID
+		return e.UserID != nil && *e.UserID == strconv.FormatInt(user.ID, 10) && e.ClientID.String() == clientID
 	})
 	dispatched.AssertDispatchedTimes[passport.RefreshTokenCreated](1)
 	dispatched.AssertNotDispatched[passport.AccessTokenRevoked]()

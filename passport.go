@@ -85,7 +85,7 @@ type Server struct {
 	keys   func() (*Keys, error)
 	// allows reports whether the user a token acts for can still be found and
 	// may still connect client, for checks that don't know the user type.
-	allows func(ctx context.Context, userID int64, client *Client) (bool, error)
+	allows func(ctx context.Context, userID string, client *Client) (bool, error)
 }
 
 // From returns the Server that ctx's application installed.
@@ -134,7 +134,7 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 		issuer: strings.TrimRight(cmp.Or(cfg.Issuer, appURL), "/"),
 		appURL: appURL,
 	}
-	server.allows = func(ctx context.Context, userID int64, client *Client) (bool, error) {
+	server.allows = func(ctx context.Context, userID string, client *Client) (bool, error) {
 		user, err := p.allowedUser(ctx, userID, client)
 
 		return user != nil, err
@@ -145,6 +145,9 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 	app.Services(p)
 	app.Services(server)
 	app.Migrations(migrations.All...)
+	if cfg.TextUserIDs {
+		app.Migrations(migrations.TextUserIDs)
+	}
 	app.Commands(&Install{}, &MakeKeys{}, &MakeClient{}, &Purge{}, &PruneClients{})
 	app.Schedule(func(_ context.Context, s *schedule.Schedule) {
 		if days := cfg.PurgeAfterDays; days > 0 {

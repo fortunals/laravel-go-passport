@@ -25,8 +25,13 @@ type Connection struct {
 
 // Connections returns the applications userID has connected, most recent
 // first, for a settings page that lets them disconnect one.
-func Connections(ctx context.Context, userID int64) ([]Connection, error) {
-	tokens, err := model.Query[AccessToken]().WhereEq("user_id", userID).WhereEq("revoked", false).Get(ctx)
+func Connections[K UserKey](ctx context.Context, userID K) ([]Connection, error) {
+	key := userKey(userID)
+	if err := From(ctx).config.checkUserID(key); err != nil {
+		return nil, err
+	}
+
+	tokens, err := model.Query[AccessToken]().WhereEq("user_id", key).WhereEq("revoked", false).Get(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +84,13 @@ func Connections(ctx context.Context, userID int64) ([]Connection, error) {
 }
 
 // Disconnect ends every token userID granted clientID, at once.
-func Disconnect(ctx context.Context, userID int64, clientID uuid.UUID) error {
-	return revokeGrant(ctx, userID, clientID)
+func Disconnect[K UserKey](ctx context.Context, userID K, clientID uuid.UUID) error {
+	key := userKey(userID)
+	if err := From(ctx).config.checkUserID(key); err != nil {
+		return err
+	}
+
+	return revokeGrant(ctx, key, clientID)
 }
 
 // connections answers GET /oauth/connections.
