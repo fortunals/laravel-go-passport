@@ -2,7 +2,7 @@ module github.com/reusserdesign/laravel-go-passport
 
 go 1.27
 
-require go.laravel.com v0.2.0
+require go.laravel.com v0.3.0
 
 require (
 	filippo.io/edwards25519 v1.2.0 // indirect

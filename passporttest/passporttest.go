@@ -27,7 +27,7 @@ const clientName = "passporttest"
 
 // ActingAs returns a copy of c that sends an access token acting for user,
 // with scopes, on every request.
-func ActingAs[U any](t testing.TB, c *laraveltest.Client, user *U, scopes ...string) *laraveltest.Client {
+func ActingAs[U auth.Authenticatable](t testing.TB, c *laraveltest.Client, user *U, scopes ...string) *laraveltest.Client {
 	t.Helper()
 	ctx := c.Context()
 	key := auth.ID(auth.WithUser(ctx, user))

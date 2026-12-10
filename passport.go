@@ -35,7 +35,7 @@ import (
 // Passport is the package, for the application's user type U. U is any
 // struct that auth.Session logs in: Passport reads its ID through the auth
 // package, and asks it [Connector] when it implements that.
-type Passport[U any] struct {
+type Passport[U auth.Authenticatable] struct {
 	configure []func(cfg *Config)
 	users     auth.Users[U]
 }
@@ -49,7 +49,7 @@ type Connector interface {
 
 // New returns the package. Each configure function changes the settings read
 // from the environment.
-func New[U any](configure ...func(cfg *Config)) *Passport[U] {
+func New[U auth.Authenticatable](configure ...func(cfg *Config)) *Passport[U] {
 	return &Passport[U]{configure: configure, users: auth.ModelUsers[U]{}}
 }
 
@@ -196,4 +196,4 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 	return nil
 }
 
-var _ laravel.Package = (*Passport[struct{}])(nil)
+var _ laravel.Package = (*Passport[auth.Authenticatable])(nil)

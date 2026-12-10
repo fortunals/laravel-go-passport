@@ -24,7 +24,7 @@ Passport needs what a new application already has:
 
 - `auth.Session[models.User]{}` and `inertia.Middleware{...}` in the web group.
 - A route named `login`, where guests sign in before the consent screen.
-- A user type with an integer `ID` (the OAuth tables keep `user_id` as a big integer).
+- A user type that implements `auth.Authenticatable`, as go.laravel.com v0.3.0 requires, with an integer ID (the OAuth tables keep `user_id` as a big integer, and Passport parses `AuthIdentifier`).
 
 To limit who may connect, implement `passport.Connector` on the user. Passport asks when the consent screen opens, when the user approves, and on every request with a token:
 

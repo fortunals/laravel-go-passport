@@ -118,7 +118,7 @@ func unverifiedToken(r *web.Request) (*Token, *Client, error) {
 // auth.Via. It returns the user the token acts for. A client credentials
 // token acts for no user, so it doesn't pass; check those with [RequireAny]
 // or [RequireAll].
-func Guard[U any](r *web.Request) (*U, error) {
+func Guard[U auth.Authenticatable](r *web.Request) (*U, error) {
 	token, client, err := unverifiedToken(r)
 	if token == nil || token.UserID == nil || err != nil {
 		return nil, err
@@ -145,11 +145,11 @@ func (p *Passport[U]) allowedUser(ctx context.Context, userID int64, client *Cli
 // acts for a user, who r.User then returns:
 //
 //	route.Middleware(passport.Authenticate[models.User]()).Get("/me", users.Me)
-func Authenticate[U any]() web.Middleware {
+func Authenticate[U auth.Authenticatable]() web.Middleware {
 	return auth.Via(Guard[U])
 }
 
-func mayConnect[U any](ctx context.Context, user *U, client *Client) bool {
+func mayConnect[U auth.Authenticatable](ctx context.Context, user *U, client *Client) bool {
 	connector, ok := any(user).(Connector)
 
 	return !ok || connector.MayConnect(ctx, client)
