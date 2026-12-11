@@ -83,9 +83,8 @@ func newMemberApp(t testing.TB) (*laraveltest.Client, *Member) {
 	}
 	client := laraveltest.New(t, laravel.Options{
 		Drivers: []db.Driver{sqlite.Driver, postgres.Driver, mysql.Driver},
-		Packages: []laravel.Package{passport.New[Member](func(cfg *passport.Config) {
-			cfg.TextUserIDs = true
-		})},
+		// No Config.TextUserIDs: Passport sees that Member's ID is text.
+		Packages:   []laravel.Package{passport.New[Member]()},
 		Migrations: []db.Migration{{Name: "0001_01_01_000000_create_members_table", Run: createMembersTable}},
 		Middleware: func(m *laravel.Middleware, _ *config.Config) {
 			m.Web.Append(auth.Session[Member]{})

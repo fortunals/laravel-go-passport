@@ -51,8 +51,10 @@ type Config struct {
 
 	// TextUserIDs keeps each user_id of the OAuth tables as text, not as a
 	// big integer, for users whose IDs are UUIDs, ULIDs or any other key that
-	// isn't an integer. Setting it adds a migration that changes the columns,
-	// in which integer IDs already stored keep their value.
+	// isn't an integer. It adds a migration that changes the columns, in
+	// which integer IDs already stored keep their value. Passport turns it on
+	// itself when the user model's ID field isn't an integer, so set it only
+	// for a user type without an ID field.
 	TextUserIDs bool
 
 	// Cookie names the API cookie [CreateFreshAPIToken] sets: laravel_token
