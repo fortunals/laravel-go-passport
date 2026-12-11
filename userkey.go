@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"reflect"
 	"strconv"
+
+	"go.laravel.com/model"
 )
 
 // UserKey is a type a user's ID may have: an integer, or text, such as a
-// UUID or a ULID, which needs [Config.TextUserIDs].
+// UUID or a ULID, which needs text user_id columns (see [Config.TextUserIDs]).
 type UserKey interface {
 	~string | ~int | ~int8 | ~int16 | ~int32 | ~int64 | ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64
 }
@@ -40,4 +42,22 @@ func (c *Config) checkUserID(id string) error {
 	}
 
 	return nil
+}
+
+// textKey reports whether U's ID isn't an integer, such as a UUID or a ULID,
+// so the OAuth tables keep user_id as text: as Laravel's foreignIdFor follows
+// the related model's key. A user type without an ID field keeps big integers
+// unless Config.TextUserIDs is set.
+func textKey[U any]() bool {
+	field, err := model.KeyField(reflect.TypeFor[U]())
+	if err != nil {
+		return false
+	}
+	switch field.Type.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return false
+	}
+
+	return true
 }

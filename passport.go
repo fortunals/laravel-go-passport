@@ -125,6 +125,7 @@ func (p *Passport[U]) Register(app *laravel.Registrar) error {
 	for _, change := range p.configure {
 		change(&cfg)
 	}
+	cfg.TextUserIDs = cfg.TextUserIDs || textKey[U]()
 	appConfig := app.Config()
 	appURL := strings.TrimRight(appConfig.App.URL, "/")
 	storage, testing := appConfig.App.StoragePath(), appConfig.App.Env == config.Testing

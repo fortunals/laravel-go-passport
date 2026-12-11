@@ -24,7 +24,7 @@ Passport needs what a new application already has:
 
 - `auth.Session[models.User]{}` and `inertia.Middleware{...}` in the web group.
 - A route named `login`, where guests sign in before the consent screen.
-- A user type that implements `auth.Authenticatable`, as go.laravel.com v0.3.0 requires, with an integer ID, since the OAuth tables keep `user_id` as a big integer. For users whose ID is text, such as a UUID or a ULID, set `cfg.TextUserIDs`, which adds a migration that changes those columns to strings:
+- A user type that implements `auth.Authenticatable`, as go.laravel.com v0.3.0 requires. The OAuth tables keep `user_id` as a big integer when the user's `ID` field is an integer. When it's text, such as a UUID or a ULID, Passport adds a migration that changes those columns to strings, as Laravel's `foreignIdFor` follows the related model's key. A user type without an `ID` field keeps big integers unless you set `cfg.TextUserIDs`:
 
   ```go
   passport.New[models.User](func(cfg *passport.Config) {
